@@ -8,7 +8,10 @@
              "Kling_ai", "runwayml", "pika_labs", "LumaLabsAI", "Hailuo_AI", "higgsfield_ai", "ViduAI_official", "Alibaba_Wan", "dreamina_ai", 
              "midjourney", "krea_ai"],
     "bloggers": ["dotey", "op7418", "_akhaliq", "TeksEdge", "simonw", "swyx", "karpathy", "rowancheung"],
-    "consumer": ["usesummrs", "noiz_ai", "icreatelife", "GlitterPixely", "PrometheanAIX", "YourAlphaMom"]
+    "consumer": ["usesummrs", "noiz_ai", "icreatelife", "GlitterPixely", "PrometheanAIX", "YourAlphaMom",
+                 "minchoi", "EHuanglu", "CharaspowerAI", "apob_ai", "makeugc", "junwatu",
+                 "0xAIlabs", "FramiaPro", "Bored2AI", "yohirakun", "veoseebot", "heizzai",
+                 "OscarBaftaAi", "alikbilyalov999", "VivaReelai", "aitrendvideo_io"]
   },
 
   "sitemaps": {

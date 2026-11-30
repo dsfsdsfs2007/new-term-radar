@@ -72,7 +72,7 @@ JSONL，一行一条：
 
 `id` 相同的行只留最后一行。`handle` 必须在关注列表里（大小写不敏感，可以带 `@`）。`created_at` 用 UTC 的 ISO 8601。坏行会丢掉，不会让整次运行失败。
 
-关注列表在 `config.json` 的 `x_accounts`：`labs`、`bloggers`，以及 `consumer`（usesummrs、noiz_ai、icreatelife、GlitterPixely、PrometheanAIX、YourAlphaMom）。`consumer` 里的账号提到的名字，早期分按消费意图算。打印全部账号给抓取程序：
+关注列表在 `config.json` 的 `x_accounts`：`labs`、`bloggers`，以及 `consumer`。`consumer` 是 22 个英文账号，按这个顺序：usesummrs、noiz_ai、icreatelife、GlitterPixely、PrometheanAIX、YourAlphaMom、minchoi、EHuanglu、CharaspowerAI、apob_ai、makeugc、junwatu、0xAIlabs、FramiaPro、Bored2AI、yohirakun、veoseebot、heizzai、OscarBaftaAi、alikbilyalov999、VivaReelai、aitrendvideo_io。这些账号提到的名字，早期分按消费意图算。打印全部账号给抓取程序：
 
 ```bash
 python -m radar x-accounts

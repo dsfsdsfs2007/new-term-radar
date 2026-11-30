@@ -90,6 +90,31 @@ def _no_key(*a, **k):
     raise aisa.AisaError("no key for the paid data: set GLASSER_API_KEY, or AISA_API_KEY")
 
 
+CONSUMER_WATCHLIST = [
+    "usesummrs", "noiz_ai", "icreatelife", "GlitterPixely", "PrometheanAIX", "YourAlphaMom",
+    "minchoi", "EHuanglu", "CharaspowerAI", "apob_ai", "makeugc", "junwatu",
+    "0xAIlabs", "FramiaPro", "Bored2AI", "yohirakun", "veoseebot", "heizzai",
+    "OscarBaftaAi", "alikbilyalov999", "VivaReelai", "aitrendvideo_io",
+]
+
+
+def test_shipped_consumer_watchlist_is_twenty_two_english_accounts(tmp_path, capsys):
+    from pathlib import Path
+
+    from radar import config
+
+    root = Path(__file__).resolve().parents[1]
+    example = json.loads((root / "config.example.json").read_text())
+    accounts = example["x_accounts"]
+    assert accounts["consumer"] == CONSUMER_WATCHLIST
+    assert accounts["labs"][0] == "AnthropicAI" and accounts["labs"][-1] == "krea_ai" and len(accounts["labs"]) == 27
+    assert accounts["bloggers"][0] == "dotey" and accounts["bloggers"][-1] == "rowancheung" and len(accounts["bloggers"]) == 8
+    assert cli.main(["x-accounts", "--config", str(root / "config.example.json"), "--state", str(tmp_path)]) == 0
+    printed = capsys.readouterr().out.splitlines()
+    assert printed[-22:] == CONSUMER_WATCHLIST
+    assert len(printed) == 27 + 8 + 22
+
+
 def test_x_without_a_key_is_a_skip(tmp_path, monkeypatch):
     monkeypatch.setattr(sources.backend, "call_all", _no_key)
     out = sources.x_new({"x_accounts": {"labs": ["openai"], "bloggers": []}}, tmp_path)

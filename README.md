@@ -299,7 +299,7 @@ and from `sources`:
 | Key | What it is |
 |---|---|
 | `lang` | `"en"` or `"zh"`: the language of the report |
-| `x_accounts` | `labs` and `bloggers`: X handles to read. Labs say names first; pick the bloggers your field's new terms spread through |
+| `x_accounts` | `labs`, `bloggers`, and `consumer`: X handles to read. Labs say names first; bloggers are who a new term spreads through; `consumer` is the 22 English accounts in `config.example.json`. `python -m radar x-accounts` prints every handle |
 | `sitemaps` | Sites whose new pages you want to see. `index` is a sitemap, or a sitemap index when `shards` (a regex) picks which sub-sitemaps to read. `pause` is the seconds between requests to that site. `strip_locale` drops `/en/`, `/zh-CN/` prefixes so one entry in many languages counts once |
 | `topics` | Name and regex: each topic gets its own section listing the leads, repos and queries that match |
 | `known_terms` | Terms you already have a page for, or never want reported. A lead that contains one, or is contained in one, is marked and not kept for review |
