@@ -2,7 +2,7 @@ import copy
 
 import pytest
 
-from radar import aisa, backend, config, dotcom, glasser, goanyapi, i18n, page_age
+from radar import aisa, autocomplete, backend, config, consumer, dotcom, glasser, goanyapi, i18n, page_age, public_signals, trends_free
 
 
 @pytest.fixture(autouse=True)
@@ -10,8 +10,18 @@ def english(monkeypatch):
     i18n.set_lang("en")
     monkeypatch.delenv("GOANYAPI_API_KEY", raising=False)   # the optional source is off unless a test turns it on
     # Glasser and a model endpoint are off unless a test turns them on, and so is an AIsa key on the machine
-    for name in ("GLASSER_API_KEY", "RADAR_LLM_BASE_URL", "RADAR_LLM_API_KEY", "RADAR_LLM_MODEL"):
+    for name in ("GLASSER_API_KEY", "RADAR_LLM_BASE_URL", "RADAR_LLM_API_KEY", "RADAR_LLM_MODEL",
+                 "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "FEISHU_WEBHOOK_URL", "YOUTUBE_API_KEY",
+                 "DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD"):
         monkeypatch.delenv(name, raising=False)
+    # The free Trends client and the consumer feeds are unofficial or public HTTP. Tests stub them.
+    monkeypatch.setattr(trends_free, "interest", lambda *a, **k: ([], "no network in tests"))
+    monkeypatch.setattr(trends_free, "daily", lambda *a, **k: ([], "no network in tests"))
+
+    def no_consumer(url):
+        raise OSError("no network in tests")
+
+    monkeypatch.setattr(consumer, "get", no_consumer)
     monkeypatch.setattr(backend, "_aisa_key", lambda: "")
 
     def no_network(*a, **k):
@@ -42,6 +52,14 @@ def english(monkeypatch):
     monkeypatch.setitem(config.DEFAULTS["builders"], "weekday", None)
     monkeypatch.setitem(config.DEFAULTS["money"], "weekday", None)
     monkeypatch.setitem(config.DEFAULTS["feeds"], "enabled", [])
+    for block in ("tiktok_creative", "civitai_models", "wikipedia", "bluesky", "autocomplete"):
+        monkeypatch.setitem(config.DEFAULTS[block], "enabled", False)
+
+    def no_public(*a, **k):
+        raise OSError("no network in tests")
+
+    monkeypatch.setattr(public_signals, "fetch", no_public)
+    monkeypatch.setattr(autocomplete, "fetch", no_public)
     monkeypatch.setitem(config.DEFAULTS["sidelights"], "names", 0)
     monkeypatch.setitem(config.DEFAULTS["sidelights"], "products", 0)
     monkeypatch.setitem(config.DEFAULTS["pains"], "apps", 0)

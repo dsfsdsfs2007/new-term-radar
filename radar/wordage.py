@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from . import aisa, backend, review
+from . import aisa, backend, paid, review
 
 
 def series(task: dict) -> list[tuple[date, int, date]]:
@@ -64,7 +64,7 @@ def assess(rows: list[dict], cfg: dict, today: date) -> tuple[int, list[str]]:
     try:
         data, cost = backend.call_all(calls)
     except aisa.AisaError as exc:
-        return 0, [f"word age: {exc}"]
+        return 0, paid.quiet(exc, "word age")
     errors = []
     for i, r in enumerate(rows):
         if f"a{i}" not in data:

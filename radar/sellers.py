@@ -46,7 +46,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 
-from . import UA, aisa, backend, goanyapi, snap
+from . import UA, aisa, backend, goanyapi, paid, snap
 from .i18n import t
 
 TOOL = "post_dataforseo_backlinks_backlinks_live"
@@ -306,6 +306,8 @@ def sellers(cfg: dict, state: Path, today: date | None = None) -> dict:
     seen: dict[str, str] = snap.load(path) or {}
     first = not seen
     got = fresh(c, seen)
+    if not got["found"] and paid.all_no_key(got["errors"]):
+        return {"skipped": True, "no_key": True, "terms": [], "sellers": [], "errors": [], "cost_micros": 0}
     found, cost, errors, read = got["found"], got["cost"], got["errors"], got["read"]
     pool = sorted(found.values(), key=lambda r: (r["first_seen"], r["rank"]), reverse=True)[:c["pool"]]
     with ThreadPoolExecutor(WORKERS) as workers:
@@ -347,6 +349,8 @@ def builders(cfg: dict, state: Path, today: date | None = None) -> dict:
     seen: dict[str, str] = snap.load(path) or {}
     first = not seen
     got = fresh(c, seen, BUILDERS, own=False)          # a badge sits on every page of the site, deep ones too
+    if not got["found"] and paid.all_no_key(got["errors"]):
+        return {"skipped": True, "no_key": True, "terms": [], "sites": [], "errors": [], "cost_micros": 0}
     found = got["found"]
     pool = sorted(found.values(), key=lambda r: (r["first_seen"], r["rank"]), reverse=True)[:c["pool"]]
     with ThreadPoolExecutor(WORKERS) as workers:

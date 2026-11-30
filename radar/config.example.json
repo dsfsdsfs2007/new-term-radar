@@ -3,11 +3,15 @@
 
   "x_accounts": {
     "labs": ["AnthropicAI", "claudeai", "OpenAI", "OpenAIDevs", "GoogleDeepMind", "GoogleAIStudio",
-             "Alibaba_Qwen", "deepseek_ai", "Kimi_Moonshot", "MiniMax__AI", "Zai_org", "xai",
+             "Alibaba_Qwen", "deepseek_ai", "Kimi_Moonshot", "MiniMax_AI", "Zai_org", "xai",
              "AIatMeta", "MistralAI", "huggingface", "cursor_ai",
              "Kling_ai", "runwayml", "pika_labs", "LumaLabsAI", "Hailuo_AI", "higgsfield_ai", "ViduAI_official", "Alibaba_Wan", "dreamina_ai", 
              "midjourney", "krea_ai"],
-    "bloggers": ["dotey", "op7418", "_akhaliq", "TeksEdge", "simonw", "swyx", "karpathy", "rowancheung"]
+    "bloggers": ["dotey", "op7418", "_akhaliq", "TeksEdge", "simonw", "swyx", "karpathy", "rowancheung"],
+    "consumer": ["usesummrs", "noiz_ai", "icreatelife", "GlitterPixely", "PrometheanAIX", "YourAlphaMom",
+                 "minchoi", "EHuanglu", "CharaspowerAI", "apob_ai", "makeugc", "junwatu",
+                 "0xAIlabs", "FramiaPro", "Bored2AI", "yohirakun", "veoseebot", "heizzai",
+                 "OscarBaftaAi", "alikbilyalov999", "VivaReelai", "aitrendvideo_io"]
   },
 
   "sitemaps": {
@@ -46,7 +50,14 @@
   "dot_com": {"enabled": true, "max_rows": 8},
   "ai_answers": {"enabled": false, "engines": ["chatgpt"], "max_rows": 6, "prompt": "What is the best tool to {job}?", "location_code": 2840, "language_code": "en"},
   "review": {"after_days": 14, "per_day": 5},
-  "usecases": {"per_day": 5, "model": "claude-sonnet-4-6", "benchmark": "gpts", "min_volume": 50, "min_daily": 300, "related": true, "related_geo": "US", "country_trends": true, "country_min_volume": 1000, "country_max": 8},
+  "feeds": {"toolish": "off"},
+  "usecases": {"per_day": 5, "model": "claude-sonnet-4-6", "benchmark": "gpts", "min_volume": 50, "min_daily": 300, "related": true, "related_geo": "US", "country_trends": true, "country_min_volume": 1000, "country_max": 8, "consumer_templates": true, "suggest": true},
+  "dataforseo": {"daily_budget_usd": 0.10, "location_code": 2840, "language_code": "en", "cache_days": 7, "trends": "fallback"},
+  "tiktok_creative": {"enabled": true, "region": "US", "period": 7, "limit": 20, "retries": 2, "pause": 0.4},
+  "civitai_models": {"enabled": true, "limit": 15, "nsfw": false, "retries": 1, "pause": 0.3},
+  "wikipedia": {"enabled": true, "lang": "en", "top": 50, "spike": 3.0, "min_views": 20000, "new_limit": 30, "min_bytes": 1500, "min_edits": 2},
+  "bluesky": {"enabled": true, "limit": 20, "pause": 0.3},
+  "autocomplete": {"enabled": true, "cache_days": 7, "pause": 0.4, "per_day": 12, "boost": 1.08},
 
   "gsc": {}
 }

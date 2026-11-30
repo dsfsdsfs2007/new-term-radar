@@ -24,7 +24,7 @@ among the rows, which is nearly always) and four difficulty calls, $0.41 for two
 """
 from __future__ import annotations
 
-from . import aisa, backend, competition
+from . import aisa, backend, competition, paid
 
 VOLUME_TOOL = "post_dataforseo_keywords_gads_search_volume_live"
 REGION_TOOL = "post_dataforseo_keywords_trends_subregion_interests_live"
@@ -87,7 +87,7 @@ def _volumes(rows: list[dict], codes: list[str], extra: dict, known: dict[int, d
             got, spent = volumes(missing, loc[0]) if missing else ({}, 0)
             by[code], cost = {**have, **got}, cost + spent
         except aisa.AisaError as exc:
-            errors.append(f"volume {code}: {exc}")
+            errors += paid.quiet(exc, f"volume {code}")
     return by, cost, errors
 
 
@@ -101,7 +101,7 @@ def _difficulty(rows: list[dict], codes: list[str], extra: dict) -> tuple[dict, 
             by[code], spent = competition.difficulty([r["phrase"] for r in rows], *loc)
             cost += spent
         except aisa.AisaError as exc:
-            errors.append(f"difficulty {code}: {exc}")
+            errors += paid.quiet(exc, f"difficulty {code}")
     return by, cost, errors
 
 
@@ -111,7 +111,7 @@ def _regions(rows: list[dict], pool: set[str]) -> tuple[dict[str, dict | None], 
     try:
         data, cost = backend.call_all(calls)
     except aisa.AisaError as exc:
-        return {}, 0, [f"top region: {exc}"]
+        return {}, 0, paid.quiet(exc, "top region")
     return {r["phrase"]: top_region(((data.get(f"g{i}") or {}).get("tasks") or [{}])[0], pool) for i, r in enumerate(rows)
             if f"g{i}" in data}, cost, []
 

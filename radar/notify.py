@@ -53,6 +53,54 @@ def recipients(raw: str) -> list[str]:
     return [p.strip("\"'<>") for p in parts if p.strip("\"'<>")]
 
 
+def _post_json(url: str, payload: dict, headers: dict | None = None) -> str:
+    body = json.dumps(payload, ensure_ascii=False).encode()
+    req = urllib.request.Request(url, data=body, method="POST", headers={
+        "Content-Type": "application/json", "User-Agent": UA, **(headers or {})})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as res:
+            return f"sent ({res.status})"
+    except urllib.error.HTTPError as exc:
+        return f"failed HTTP {exc.code}"
+    except OSError as exc:
+        return f"failed {type(exc).__name__}"
+
+
+def _alert_text(subject: str, alerts: list[dict]) -> str:
+    lines = [subject, ""]
+    for item in alerts[:8]:
+        score = f"{item['score']:.2f}" if isinstance(item.get("score"), (int, float)) else item.get("why") or ""
+        where = ", ".join(item.get("families") or [])
+        ideas = "; ".join(item.get("suggestions") or [])
+        lines.append(f"- {item.get('term')}  {score}  {where}")
+        if ideas:
+            lines.append(f"  {ideas}")
+    return "\n".join(lines)[:3500]
+
+
+def push(subject: str, alerts: list[dict] | None = None) -> str:
+    """Push strong signals to Telegram and/or Feishu. Quiet when nothing is configured.
+
+    Telegram: TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID. Feishu: FEISHU_WEBHOOK_URL
+    (a custom bot webhook). A failed post is reported and does not raise.
+    """
+    alerts = alerts or []
+    if not alerts:
+        return ""
+    notes = []
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    chat = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    if token and chat:
+        url = f"https://api.telegram.org/bot{token}/sendMessage"
+        notes.append("telegram " + _post_json(url, {"chat_id": chat, "text": _alert_text(subject, alerts)}))
+    elif token or chat:
+        notes.append("telegram skipped: set both TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID")
+    hook = os.environ.get("FEISHU_WEBHOOK_URL", "").strip()
+    if hook:
+        notes.append("feishu " + _post_json(hook, {"msg_type": "text", "content": {"text": _alert_text(subject, alerts)}}))
+    return "; ".join(notes)
+
+
 def send(subject: str, md_text: str) -> str:
     to = recipients(os.environ.get("RADAR_EMAIL_TO", ""))
     if not to:

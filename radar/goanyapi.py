@@ -37,6 +37,8 @@ def key() -> str:
 
 def call(path: str, **params) -> tuple[dict, int]:
     """One GET. Returns (data, cost in micro-USD)."""
+    if not key():
+        raise GoAnyError("no GOANYAPI_API_KEY")
     req = urllib.request.Request(BASE + path + "?" + urllib.parse.urlencode(params), headers={
         "authorization": f"Bearer {key()}", "accept": "application/json", "user-agent": UA})
     error = ""

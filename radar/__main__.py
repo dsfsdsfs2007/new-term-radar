@@ -2,9 +2,10 @@
 
   python -m radar daily    [--config config.json] [--state state] [--out report.md] [--skip x,hf,...] [--new-sites] [--mail]
   python -m radar sources  [--config config.json] [--state state] [--out sources.md] [--mail]
+  python -m radar x-accounts [--config config.json]   watchlist handles, one per line
 
 Signals:
-  ① x         names the accounts you follow said for the first time (AIsa)
+  ① x         names the accounts you follow said for the first time (Glasser or AIsa, or a local posts file)
   ① hf        models new to Hugging Face's trending top 50
   ② breakout  one new GitHub repo taking off on its own
   ③ sitemaps  pages other sites added since the last run
@@ -17,6 +18,8 @@ Signals:
               Google's new pages under Figma / There's An AI For That / Chrome Web Store, trending searches,
               rising searches next to root words (daily; the paid ones weekly)
   ⑩ money     the other sites of a paying product's AdSense account; new advertisers on your terms (weekly; GoAnyAPI)
+  free        TikTok Creative Center, Civitai, Wikipedia pageviews and new articles, Bluesky trends
+              (no key; first run snapshots only). Google autocomplete enriches names past the early score
   ④ gsc       queries your own site got impressions for, for the first time (optional)
   ⑤ review    leads from 14 days ago checked in DataForSEO Trends; hit rate per signal (Glasser or AIsa)
   usecases    the generic terms behind today's names, sized against a benchmark keyword (Glasser or AIsa; the posts: AIsa)
@@ -49,12 +52,12 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import asks, breakout, config, feeds, gsc, money, new_sites, notify, pains, report, review, revenue, seller_history, sellers, \
+from . import asks, breakout, config, early, feeds, gsc, money, new_sites, notify, pains, public_signals, report, review, revenue, seller_history, sellers, \
     sidelights, sitemaps, sources, store, usecases
-from .i18n import t
+from .i18n import set_lang, t
 
 SKIPPABLE = {"x", "hf", "breakout", "sitemaps", "newsites", "revenue", "asks", "sellers", "gsc", "review", "judge", "usecases", "tutorials",
-             "feeds", "builders", "money", "sidelights"}
+             "feeds", "builders", "money", "sidelights", "tiktok", "civitai", "wiki", "bsky", "autocomplete"}
 
 
 def run(fn, skip: bool = False) -> dict:
@@ -71,12 +74,15 @@ def run(fn, skip: bool = False) -> dict:
     return out
 
 
-def _finish(args, text: str, subject: str) -> None:
+def _finish(args, text: str, subject: str, alerts: list | None = None) -> None:
     if args.out:
         Path(args.out).write_text(text)
     print(text)
     if args.mail:
         print(notify.send(subject, text))
+    note = notify.push(subject, alerts or [])
+    if note:
+        print(note)
 
 
 def cmd_sources(args, cfg: dict, state: Path) -> int:
@@ -111,10 +117,17 @@ def cmd_daily(args, cfg: dict, state: Path) -> int:
             args.sellers or date.today().weekday() == cfg["builders"]["weekday"])),
         "feed": run(lambda: feeds.feeds(cfg, state, weekly=args.feeds), "feeds" in args.skip),
     }
+    blocks.update(public_signals.collect(cfg, state, skip=args.skip))
+    if "autocomplete" in args.skip:
+        cfg.setdefault("autocomplete", {})["enabled"] = False
     found = run(lambda: gsc.gsc_new(cfg), "gsc" in args.skip)
     lead, judged = report.leads(cfg, blocks)
     conn = store.connect(state)
     extra = {"judge": judged, "record": run(lambda: {"recorded": store.record(conn, report.to_record(cfg, lead))})}
+    try:
+        extra["early"] = early.apply(cfg, state, lead, conn)
+    except Exception as exc:  # noqa: BLE001 — scoring sorts the report; it must not stop it
+        extra["early"] = {"rows": [], "error": f"{type(exc).__name__}: {str(exc)[:160]}", "enabled": False}
     # What the viewers of a widely shared walkthrough ask for: the one-click tool behind a ⚡ lead.
     extra["tutorials"] = run(lambda: pains.tutorial_asks(cfg, report.named(cfg, lead)),
                              "tutorials" in args.skip or not cfg["tutorials"]["max_leads"])
@@ -122,9 +135,14 @@ def cmd_daily(args, cfg: dict, state: Path) -> int:
     extra["recent_sources"] = run(lambda: {"rows": store.recent_sources(conn)}, not {"x", "hf"} <= args.skip)
     # The names to read for their generic terms: things, not words that surged (usecases.names_to_read).
     names = usecases.names_to_read(report.to_record(cfg, lead), extra["recent_sources"].get("rows", []))
+    if cfg.get("early", {}).get("enabled", True) and extra["early"].get("enabled", True):
+        names = early.select(names, lead, cfg)
+        extra["early"]["gated"] = names
+        extra["early"]["per_day"] = cfg["early"].get("per_day", cfg["usecases"]["per_day"])
     repos = {r["term"]: r["repo"] for r in lead if r.get("repo")}
     about = {r["term"]: r["about"] for r in lead if r.get("about")}      # a paying product's own description
-    extra["usecases"] = run(lambda: usecases.run(cfg, state, list(dict.fromkeys(names)), repos, texts=about),
+    types = {r["term"]: r.get("entity_type") or "" for r in lead}
+    extra["usecases"] = run(lambda: usecases.run(cfg, state, list(dict.fromkeys(names)), repos, texts=about, types=types),
                             "usecases" in args.skip or not cfg["usecases"]["per_day"])
     run(lambda: store.record(conn, report.usecase_leads(extra["usecases"])))
     # Side evidence spends its whois lookups on the names people search most, by the table's own estimate.
@@ -139,10 +157,18 @@ def cmd_daily(args, cfg: dict, state: Path) -> int:
     rev = run(lambda: review.review(cfg, conn), "review" in args.skip)
     summ = run(lambda: store.summary(conn))
     text = report.daily(cfg, lead, blocks, found, rev, summ, extra)
+    alerts = early.strong(lead, cfg) if cfg.get("early", {}).get("enabled", True) else []
+    for row in (extra.get("usecases") or {}).get("rows") or []:
+        if row.get("phrase") in {a["term"] for a in alerts}:
+            continue
+        opp = row.get("opportunity") or {}
+        if opp.get("tier") == "do" or row.get("decision") == "prioritize":
+            alerts.append({"term": row["phrase"], "score": opp.get("score"), "families": [], "suggestions": early.suggestions(row["phrase"]),
+                           "why": "do" if opp.get("tier") == "do" else "prioritize"})
     if args.out:
         Path(args.out).with_suffix(".json").write_text(json.dumps(
             {"leads": lead, **blocks, "gsc": found, "review": rev, "summary": summ, "keywords": extra["usecases"]}, ensure_ascii=False, indent=1, default=str))
-    _finish(args, text, f"New-term radar {date.today()}")
+    _finish(args, text, f"New-term radar {date.today()}", alerts)
     return 0
 
 
@@ -254,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
         return serve_mcp()
     prog = "python -m radar" if __package__ == "radar" else "new-term-radar"  # installed, the package has another name
     p = argparse.ArgumentParser(prog=prog, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["daily", "sources", "keywords", "leads", "pains", "history"])
+    p.add_argument("command", choices=["daily", "sources", "keywords", "leads", "pains", "history", "x-accounts"])
     p.add_argument("names", nargs="*", help="for `keywords`: the names to read; for `history`: pull, read, sort or report")
     p.add_argument("--repo", action="append", default=[], metavar="NAME=OWNER/REPO", help="for `keywords`: a name's GitHub repository")
     p.add_argument("--days", type=int, default=7, help="for `leads`: how far back")
@@ -270,6 +296,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--feeds", action="store_true", help="run the weekly feeds (Google's new pages, rising root words) today")
     p.add_argument("--extension", action="append", default=[], metavar="ID", help="for `pains`: a Chrome extension to read the reviews of")
     p.add_argument("--mail", action="store_true", help="mail the report (see radar/notify.py)")
+    p.add_argument("--lang", choices=["en", "zh"], help="report language, overriding config.json")
     p.add_argument("--platform", action="append", choices=sorted(sellers.PLATFORMS), help="for `history pull` and `update`: one platform (default: all)")
     p.add_argument("--max-usd", type=float, help="for `history pull` (default 20), `update` (default 3) and `sort` (default 30): stop at this spend")
     p.add_argument("--workers", type=int, default=32, help="for `history read`: home pages fetched at a time")
@@ -285,9 +312,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "keywords" and not args.names:
         p.error("keywords: give at least one name")
     cfg = config.load(Path(args.config) if args.config else None)
+    if getattr(args, "lang", None):
+        cfg["lang"] = args.lang
+        set_lang(args.lang)
     if "judge" in args.skip:
         cfg["judge"]["model"] = ""
     state.mkdir(parents=True, exist_ok=True)
+    if args.command == "x-accounts":
+        for handle in sources.accounts(cfg):
+            print(handle)
+        return 0
     if args.command == "keywords":
         return cmd_keywords(args, cfg, state)
     if args.command == "pains":

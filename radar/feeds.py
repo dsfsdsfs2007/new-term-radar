@@ -36,7 +36,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from . import UA, aisa, backend, goanyapi, snap
+from . import UA, aisa, backend, consumer, goanyapi, paid, snap
 from .i18n import t
 
 TIMEOUT = 20
@@ -44,9 +44,24 @@ SERP = "post_dataforseo_serp_google_organic_live_regular"
 # "AI换脸" has no word boundary between I and 换, so the Latin words are fenced by letters, not by \b
 TOOLISH = re.compile(r"(?<![a-z])(ai|app|tool|generator|filter|effect|template|prompt|editor|maker|bot|gpt|agent|plugin|extension|"
                      r"converter|translator|avatar)s?(?![a-z])|特效|模板|滤镜|工具|生成|剪辑|一键|智能|插件", re.I)
+# loose keeps the strict list and also bare meme / trend wording. "off" keeps every phrase.
+LOOSE = re.compile(TOOLISH.pattern + r"|(?<![a-z])(trend|meme|viral|challenge|capcut)s?(?![a-z])|梗|热搜", re.I)
 LABEL = {"producthunt": "Product Hunt", "hn": "Show HN", "openrouter": "OpenRouter", "civitai": "Civitai", "appstore": "App Store",
          "awesome": "awesome list", "taaft": "There's An AI For That", "google_new": "Google, new this week",
-         "trending": "trending", "rising": "rising with"}
+         "trending": "trending", "rising": "rising with", "youtube": "YouTube Shorts", "trending_now": "Google Trending Now",
+         "reddit_hot": "Reddit hot", "crtsh": "crt.sh"}
+
+
+def accept_trending(word: str, mode: str = "strict") -> bool:
+    """Whether a trending phrase is kept. strict is the historical TOOLISH list; off keeps memes."""
+    if not word:
+        return False
+    mode = str(mode or "strict").lower()
+    if mode in ("off", "all", "false", "0"):
+        return True
+    if mode == "loose":
+        return bool(LOOSE.search(word))
+    return bool(TOOLISH.search(word))
 
 
 def get(url: str) -> bytes:
@@ -153,16 +168,21 @@ def taaft(c: dict) -> tuple[list[dict], int]:
 def google_new(c: dict) -> tuple[list[dict], int]:
     """Pages Google indexed in the last seven days under each path."""
     out, cost = [], 0
-    for path in c["google_new"]:
-        data, spent = backend.call([{"call_id": "g", "tool": SERP, "arguments": {"body": [{
-            "keyword": f"site:{path}", "location_code": 2840, "language_code": "en", "depth": 100, "search_param": "tbs=qdr:w"}]}}])
-        cost += spent
-        res = ((((data.get("g") or {}).get("tasks") or [{}])[0].get("result") or [{}])[0]) or {}
-        for i in res.get("items") or []:
-            if i.get("type") == "organic" and i.get("url"):
-                name = re.split(r"\s+[|–—-]\s+", i.get("title") or "")[0]
-                out.append({"key": i["url"], "name": clean(name, 80), "url": i["url"], "about": clean(i.get("description") or ""),
-                            "where": path, "fresh": True})                   # indexed in the last seven days
+    try:
+        for path in c["google_new"]:
+            data, spent = backend.call([{"call_id": "g", "tool": SERP, "arguments": {"body": [{
+                "keyword": f"site:{path}", "location_code": 2840, "language_code": "en", "depth": 100, "search_param": "tbs=qdr:w"}]}}])
+            cost += spent
+            res = ((((data.get("g") or {}).get("tasks") or [{}])[0].get("result") or [{}])[0]) or {}
+            for i in res.get("items") or []:
+                if i.get("type") == "organic" and i.get("url"):
+                    name = re.split(r"\s+[|–—-]\s+", i.get("title") or "")[0]
+                    out.append({"key": i["url"], "name": clean(name, 80), "url": i["url"], "about": clean(i.get("description") or ""),
+                                "where": path, "fresh": True, "family": "charts"})
+    except aisa.AisaError as exc:
+        if paid.is_no_key(exc):
+            raise paid.Skip(str(exc)) from None
+        raise
     return out, cost
 
 
@@ -177,22 +197,40 @@ TRENDING = {
 }
 
 
+_TREND_FAMILY = {"douyin": "short", "tiktok": "short", "tiktok_tags": "short", "reddit": "reddit"}
+
+
 def trending(c: dict) -> tuple[list[dict], int]:
     calls = [{"call_id": k, "tool": TRENDING[k][0], "arguments": TRENDING[k][1]} for k in c["trending"]]
-    data, cost = backend.call(calls)
+    try:
+        data, cost = backend.call(calls)
+    except aisa.AisaError as exc:
+        if paid.is_no_key(exc):
+            raise paid.Skip(str(exc)) from None
+        raise
     out = []
+    mode = c.get("toolish", "strict")
     for k in c["trending"]:
         words = TRENDING[k][2](((data.get(k) or {}).get("data")) or {})
-        out += [{"key": f"{k}:{w}", "name": w[:80], "url": "", "about": "", "where": k, "fresh": True} for w in words if w and TOOLISH.search(w)]
+        out += [{"key": f"{k}:{w}", "name": w[:80], "url": "", "about": "", "where": k, "fresh": True,
+                 "family": _TREND_FAMILY.get(k, "search")} for w in words if accept_trending(w, mode)]
     return out, cost
 
 
 def rising(c: dict) -> tuple[list[dict], int]:
     """The rising searches next to each root word ("ai generator", "ai detector" ...): GoAnyAPI Trends, 6 credits a seed,
     four seeds at a time."""
+    def one(seed: str):
+        try:
+            return goanyapi.related_queries(seed)
+        except goanyapi.GoAnyError as exc:
+            if paid.is_no_key(exc):
+                raise paid.Skip(str(exc)) from None
+            raise
+
     out, cost = [], 0
     with ThreadPoolExecutor(4) as pool:
-        answers = list(pool.map(goanyapi.related_queries, c["seeds"]))
+        answers = list(pool.map(one, c["seeds"]))
     for seed, (groups, spent) in zip(c["seeds"], answers):
         cost += spent
         head = [w for w in seed.split() if w != "ai"] or seed.split()
@@ -203,8 +241,25 @@ def rising(c: dict) -> tuple[list[dict], int]:
     return out, cost
 
 
+def youtube(c: dict) -> tuple[list[dict], int]:
+    return consumer.youtube(c), 0
+
+
+def trending_now(c: dict) -> tuple[list[dict], int]:
+    return consumer.trending_now(c), 0
+
+
+def reddit_hot(c: dict) -> tuple[list[dict], int]:
+    return consumer.reddit_hot(c), 0
+
+
+def crtsh(c: dict) -> tuple[list[dict], int]:
+    return consumer.crtsh(c), 0
+
+
 FEEDS = {"producthunt": producthunt, "hn": show_hn, "openrouter": openrouter, "civitai": civitai, "appstore": appstore,
-         "awesome": awesome, "taaft": taaft, "google_new": google_new, "trending": trending, "rising": rising}
+         "awesome": awesome, "taaft": taaft, "google_new": google_new, "trending": trending, "rising": rising,
+         "youtube": youtube, "trending_now": trending_now, "reddit_hot": reddit_hot, "crtsh": crtsh}
 
 
 def feeds(cfg: dict, state: Path, today: date | None = None, weekly: bool = False) -> dict:
@@ -220,8 +275,14 @@ def feeds(cfg: dict, state: Path, today: date | None = None, weekly: bool = Fals
             continue
         try:
             items, cost = FEEDS[name](c)
-        except (OSError, ValueError, KeyError, TypeError, aisa.AisaError, goanyapi.GoAnyError) as exc:
-            out["errors"].append(f"{name}: {str(exc)[:120]}")
+        except paid.Skip:
+            out.setdefault("skipped_no_key", []).append(name)
+            continue
+        except Exception as exc:  # IncompleteRead is an HTTPException, not an OSError
+            if paid.is_no_key(exc):
+                out.setdefault("skipped_no_key", []).append(name)
+                continue
+            out["errors"].append(f"{name}: {type(exc).__name__}: {exc}"[:160])
             continue
         out["cost_micros"] += cost
         out["read"][name] = len(items)
@@ -241,6 +302,7 @@ def feeds(cfg: dict, state: Path, today: date | None = None, weekly: bool = Fals
         out["new"][name] = fresh
         out["terms"] += [{"term": i["name"].lower(), "recent": 1, "about": (i["url"], i["about"]) if i["url"] else None,
                           "examples": [f"{LABEL[name]}{' · ' + i['where'] if i.get('where') else ''}: {i['name']}"],
+                          "family": i.get("family") or "charts",
                           "note": t("note_feed", where=LABEL[name])} for i in fresh]
     snap.save(path, seen)
     out["terms"] = [{k: v for k, v in r.items() if v is not None} for r in out["terms"]]

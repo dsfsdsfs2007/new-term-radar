@@ -3,14 +3,15 @@ from __future__ import annotations
 
 import re
 
-from . import asks, backend, competition, opportunity, sellers, config, judge, usecases, yours
+from . import asks, backend, competition, entities, opportunity, sellers, config, judge, usecases, yours
 from .i18n import t
 
 SHOWN = 20
 OTHER_TERMS = 15
 POSTS_SHOWN = 3   # posts quoted in full per term
 # signal key -> label key, in the order of how early the signal comes
-KINDS = ["x", "hf", "breakout", "sitemap", "newsite", "revenue", "ask", "seller", "builder", "feed", "money", "usecase", "cosearch", "watch"]
+KINDS = ["x", "hf", "breakout", "sitemap", "newsite", "revenue", "ask", "seller", "builder", "feed",
+         "tiktok", "civitai", "wiki", "bsky", "money", "usecase", "cosearch", "watch"]
 
 
 def leads(cfg: dict, blocks: dict[str, dict]) -> tuple[list[dict], dict]:
@@ -19,17 +20,21 @@ def leads(cfg: dict, blocks: dict[str, dict]) -> tuple[list[dict], dict]:
     out: dict[str, dict] = {}
     for kind, block in blocks.items():
         for r in block.get("terms", []):
-            row = out.setdefault(r["term"], {"term": r["term"], "kinds": [], "signals": [], "examples": [], "variants": [], "posts": []})
+            row = out.setdefault(r["term"], {"term": r["term"], "kinds": [], "signals": [], "examples": [], "variants": [], "posts": [], "families": []})
             row["kinds"].append(kind)
+            if r.get("family") and r["family"] not in row["families"]:
+                row["families"].append(r["family"])
             row["signals"].append(r.get("note") or t("note_surge", label=t(f"kind_{kind}"), n=r["recent"], lift=r["lift"]))
             row["examples"] += r.get("examples", [])
             row["posts"] += r.get("posts", [])
             row["variants"] += [v for v in r.get("variants", []) if v not in row["variants"]]
             if r.get("repo"):
                 row["repo"] = r["repo"]
+            if r.get("stars_per_day"):
+                row["stars_per_day"] = max(int(row.get("stars_per_day") or 0), int(r["stars_per_day"]))
             if r.get("about"):
                 row["about"] = r["about"]
-    rows = list(out.values())
+    rows = entities.merge(list(out.values()), cfg)
     for r in rows:
         r["known"] = config.known(cfg, r["term"])
         opportunity.tag(r)
@@ -255,7 +260,33 @@ def _feed_lines(fd: dict) -> list[str]:
         lines.append(t("feeds_first", feeds=", ".join(WHERE.get(n, n) for n in fd["first_run"])))
     if fd.get("errors"):
         lines.append(t("feeds_err", why="; ".join(fd["errors"][:4])))
+    if fd.get("skipped_no_key"):
+        lines.append(t("feeds_skip_key", names=", ".join(fd["skipped_no_key"])))
     return lines if len(lines) > 3 else []
+
+
+def _public_lines(b: dict) -> list[str]:
+    """TikTok, Civitai, Wikipedia and Bluesky. A first run says so and lists no names."""
+    keys = ("tiktok", "civitai", "wiki", "bsky")
+    if all((b.get(k) or {}).get("skipped") for k in keys):
+        return []
+    lines = ["", t("pub_h"), ""]
+    wrote = False
+    for key in keys:
+        blk = b.get(key) or {}
+        if blk.get("skipped"):
+            continue
+        names = [r["term"] for r in blk.get("terms") or [] if r.get("term")]
+        if names:
+            wrote = True
+            lines.append(f"- **{t('kind_' + key)}**: {_cell(', '.join(names[:8]))}")
+        elif blk.get("first_run"):
+            wrote = True
+            lines.append(t("pub_first", name=t("kind_" + key)))
+        if blk.get("errors"):
+            wrote = True
+            lines.append(t("pub_err", name=t("kind_" + key), why="; ".join(blk["errors"][:2])))
+    return lines if wrote else []
 
 
 def _money_lines(md: dict) -> list[str]:
@@ -383,8 +414,12 @@ def _status_lines(b: dict[str, dict], extra: dict[str, dict]) -> list[str]:
     lines = ["", t("status_h"), ""]
     if not x.get("skipped"):
         ok = "" if x.get("error") else t("st_x_ok", answered=x["answered"], accounts=x["accounts"], posts=x["posts"]) + \
+            (t("st_x_from_file") if x.get("source") == "file" else "") + \
             (t("st_x_first") if x.get("first_run") else "")
         lines.append(t("st_x", state=_state(x, ok)))
+    elif x.get("file_note"):
+        key = "st_x_nofile" if x["file_note"] == "missing" else "st_x_empty"
+        lines.append(t("st_x", state=t(key, path=x.get("file") or "", hours=x.get("hours") or 30)))
     if not hf.get("skipped"):
         ok = "" if hf.get("error") else t("st_hf_ok", models=hf["models"], spaces=hf.get("spaces", 0)) + (t("st_first") if hf.get("first_run") else "")
         lines.append(t("st_hf", state=_state(hf, ok)))
@@ -394,7 +429,8 @@ def _status_lines(b: dict[str, dict], extra: dict[str, dict]) -> list[str]:
     sl = b.get("seller", {"skipped": True})
     if not sl.get("skipped"):
         lines.append(t("st_sellers", state=_state(sl, "" if sl.get("error") else t("st_sellers_ok", links=sl["links"], old=sl.get("old", 0), new=sl["new"]))))
-    for key, label in (("builder", "st_builders"), ("feed", "st_feeds"), ("money", "st_money")):
+    for key, label in (("builder", "st_builders"), ("feed", "st_feeds"), ("money", "st_money"),
+                       ("tiktok", "st_tiktok"), ("civitai", "st_civitai"), ("wiki", "st_wiki"), ("bsky", "st_bsky")):
         blk = b.get(key, {"skipped": True})
         if not blk.get("skipped"):
             errs = blk.get("errors") or []
@@ -413,6 +449,9 @@ def _status_lines(b: dict[str, dict], extra: dict[str, dict]) -> list[str]:
     if sm.get("error"):
         lines.append(t("st_sitemaps", state=sm["error"]))
     lines += _extra_status(extra)
+    skipped_paid = [k for k, blk in b.items() if isinstance(blk, dict) and blk.get("no_key")]
+    if skipped_paid:
+        lines.append(t("paid_skipped", names=", ".join(skipped_paid)))
     timed = [(k, v["seconds"]) for k, v in [*b.items(), *extra.items()] if isinstance(v, dict) and v.get("seconds") is not None]
     slow = sorted(((k, sec) for k, sec in timed if sec >= 60), key=lambda kv: -kv[1])
     if timed:
@@ -437,7 +476,7 @@ def _minutes(seconds: int) -> str:
 
 
 def daily(cfg: dict, lead: list[dict], b: dict[str, dict], gsc: dict, rev: dict, summ: dict, extra: dict[str, dict]) -> str:
-    lines = [t("title"), *keyword_table(cfg, extra.get("usecases", {"skipped": True})), *_side_lines(extra.get("sidelights", {"skipped": True})),
+    lines = [t("title"), *_early_lines(extra.get("early")), *keyword_table(cfg, extra.get("usecases", {"skipped": True})), *_side_lines(extra.get("sidelights", {"skipped": True})),
              "", t("leads_h"), "", t("leads_cols"), "|---|---|---|---|---|---|"]
     names_ = named(cfg, lead)
     for r in names_[:SHOWN]:
@@ -463,6 +502,7 @@ def daily(cfg: dict, lead: list[dict], b: dict[str, dict], gsc: dict, rev: dict,
     lines += _seller_lines(b.get("seller", {"skipped": True}))
     lines += _builder_lines(b.get("builder", {"skipped": True}))
     lines += _feed_lines(b.get("feed", {"skipped": True}))
+    lines += _public_lines(b)
     lines += _money_lines(b.get("money", {"skipped": True}))
     lines += _tail_lines(extra.get("tails", {"skipped": True}))
     lines += _tutorial_lines(extra.get("tutorials", {"skipped": True}))
@@ -674,7 +714,8 @@ def keyword_table(cfg: dict, uc: dict) -> list[str]:
     c = cfg["usecases"]
     if usecases.degraded(uc):
         lines += [t("uc_degraded"), ""]
-    lines += [t("uc_intro", names=", ".join(uc["names"]), proposed=uc["proposed"], relevant=uc["relevant"], kept=uc["kept"], min=c["min_volume"],
+    intro = "uc_intro_free" if uc.get("volume_skipped") else "uc_intro"
+    lines += [t(intro, names=", ".join(uc["names"]), proposed=uc["proposed"], relevant=uc["relevant"], kept=uc["kept"], min=c["min_volume"],
                 month=uc["volume_month"] or "?"),
               t("uc_bench", bench=uc["benchmark"], bench_daily=uc["bench_daily"]) if uc.get("bench_daily") else t("uc_bench_none", bench=uc["benchmark"]), "",
               t("uc_cols", bench=uc["benchmark"]), "|" + "---|" * 16]
@@ -717,12 +758,107 @@ def keyword_table(cfg: dict, uc: dict) -> list[str]:
         lines += ["", t("uc_no_evidence", names=", ".join(uc["no_evidence"]))]
     if uc.get("posts_error"):
         lines += ["", t("uc_posts_err", why=uc["posts_error"])]
-    if uc.get("no_model"):
+    if uc.get("no_model") and not any(r.get("kind") == "generic" for r in uc["rows"]):
         lines += ["", t("uc_no_model", why=uc["no_model"])]
     if uc.get("related_errors"):
         lines += ["", t("uc_related_err", names="; ".join(uc["related_errors"]))]
     elif not uc.get("related"):
         lines += ["", t("uc_related_off")]
+    if uc.get("volume_skipped"):
+        lines += ["", t("uc_volume_off")]
+    if uc.get("trends_free"):
+        lines += ["", t("uc_trends_free", detail=uc.get("trends_free_error") or t("dash"))]
+    lines += _opportunity_lines(uc.get("rows") or [])
+    lines += _dfs_lines(uc.get("dfs") or {})
+    lines += _ac_lines(uc.get("autocomplete") or {})
+    return lines
+
+
+def _ac_lines(ac: dict) -> list[str]:
+    """Top suggestions for names that already passed the early score."""
+    if not ac or ac.get("off"):
+        return []
+    terms = ac.get("terms") or {}
+    if not terms and not ac.get("errors"):
+        return []
+    lines = ["", t("ac_h"), ""]
+    for name, item in list(terms.items())[:8]:
+        shown = ", ".join((item.get("suggestions") or [])[:4]) or t("dash")
+        mark = t("ac_hit") if item.get("hit") else ""
+        lines.append(f"- **{name}**{mark}: {_cell(shown)}")
+    if ac.get("errors"):
+        lines.append(t("ac_err", why="; ".join(ac["errors"][:3])))
+    return lines
+
+
+def _dfs_cells(row: dict) -> tuple[str, str]:
+    """Monthly Ads volume and keyword difficulty, or a dash when this row was not looked up."""
+    if row.get("dfs_volume") is None:
+        vol = t("dash")
+    else:
+        vol = f"{int(row.get('volume') or 0):,}"
+    kd = row.get("kd")
+    return vol, f"{int(kd)}" if isinstance(kd, (int, float)) else t("dash")
+
+
+def _dfs_lines(dfs: dict) -> list[str]:
+    """A one-line spend note. Missing credentials stay silent."""
+    if not dfs or dfs.get("off"):
+        return []
+    lines = ["", t("dfs_note", n=dfs.get("terms", 0), cached=dfs.get("cached", 0),
+                   spent=f"{float(dfs.get('spent_today') or 0):.4f}",
+                   budget=f"{float(dfs.get('budget') or 0):.2f}")]
+    if dfs.get("stopped"):
+        lines.append(t("dfs_stopped"))
+    if dfs.get("error"):
+        lines.append(t("dfs_err", why=dfs["error"]))
+    return lines
+
+
+def _opp_cell(value: float, known: bool) -> str:
+    text = f"{value:.2f}"
+    return text if known else text + "~"
+
+
+def _opportunity_lines(rows: list[dict]) -> list[str]:
+    """The product score beside the rule decision. Estimated factors carry a tilde."""
+    scored = [r for r in rows if r.get("opportunity")]
+    if not scored:
+        return []
+    order = {"do": 0, "watch": 1, "skip": 2}
+    scored.sort(key=lambda r: (order.get(r["opportunity"]["tier"], 9), -r["opportunity"]["score"]))
+    lines = ["", t("opp_h"), "", t("opp_intro"), "", t("opp_cols"),
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for r in scored[:15]:
+        o = r["opportunity"]
+        known = o.get("known") or {}
+        vol, kd = _dfs_cells(r)
+        lines.append(
+            f"| **{r['phrase']}** | {o['score']:.2f} | {_opp_cell(o['demand'], known.get('demand', True))} | "
+            f"{o['momentum']:.2f} | {_opp_cell(o['room'], known.get('room', True))} | "
+            f"{_opp_cell(o['money'], known.get('money', True))} | {o['lifespan']:.2f} | {vol} | {kd} | "
+            f"{t('tier_' + o['tier'])} | {t('uc_' + r['decision'])} |")
+    if any(r["opportunity"].get("partial") for r in scored):
+        lines.append(t("opp_partial"))
+    lines.append(t("opp_rules"))
+    return lines
+
+
+def _early_lines(block: dict | None) -> list[str]:
+    """The free early-score table. Omitted when nothing was scored."""
+    block = block or {}
+    if block.get("error"):
+        return ["", t("early_h"), "", block["error"]]
+    rows = block.get("rows") or []
+    if not rows:
+        return []
+    lines = ["", t("early_h"), "", t("early_intro"), "", t("early_cols"), "|---|---|---|---|---|---|---|"]
+    for r in rows[:20]:
+        e = r["early"]
+        lines.append(f"| **{r['term']}** | {e['score']:.2f} | {e['breadth']:.2f} | {e['velocity']:.2f} | "
+                     f"{e['novelty']:.2f} | {e['intent']:.2f} | {e['name']:.2f} |")
+    if block.get("enabled", True):
+        lines.append(t("early_gate", names=", ".join(block.get("gated") or []) or t("dash"), n=block.get("per_day", 5)))
     return lines
 
 

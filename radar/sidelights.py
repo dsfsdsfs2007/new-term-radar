@@ -25,7 +25,7 @@ import urllib.parse
 import urllib.request
 from datetime import date, timedelta
 
-from . import UA, aisa, backend, goanyapi, usecases
+from . import UA, aisa, backend, goanyapi, paid, usecases
 
 TIMEOUT = 20
 WHOIS = "domain_analytics/whois/overview/live"
@@ -110,7 +110,8 @@ def evidence(c: dict, names: list[str], today: date | None = None) -> dict:
                 count, examples, spent = registered(name, today, c["whois_days"])
                 row["sites"], row["sites_from"], cost = (count, examples), "whois", cost + spent
             except aisa.AisaError as exc:
-                errors.append(f"whois {name}: {str(exc)[:80]}")
+                if not paid.is_no_key(exc):
+                    errors.append(f"whois {name}: {str(exc)[:80]}")
         for key, fn in (("sites", lambda: new_sites(name, today)), ("wiki", lambda: wikipedia(name, today)),
                         ("entity", lambda: entity(name))):
             if key in row:

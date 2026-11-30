@@ -32,6 +32,8 @@ A daily report of the names that are starting to surge in AI: new models, produc
 
 Built for people who make pages, posts or products around new terms: SEO for AI tool sites, newsletters, directories, anyone who wants to know about "Strata" or "Seedance" the day it appears. In the one case checked so far, Strata, the radar named it three days before its rise in DataForSEO Trends ([what we measured](#what-we-measured-and-what-we-have-not)).
 
+The run completes with no paid keys. Paid reads (Glasser, AIsa, GoAnyAPI, TikHub, TrustMRR, YouTube) skip themselves. Direct DataForSEO stays off unless both `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD` are set. With no X key, signal ① reads `state/x_posts.jsonl` (`RADAR_X_POSTS_FILE`); `python -m radar x-accounts` prints the watchlist. A free Google Trends fallback, consumer feeds, entity merging, an early-score gate (GitHub velocity is capped; consumer lists have a floor) and an opportunity score (demand × momentum × room × money × lifespan, beside the original prioritize / watch / skip rule) are documented in [the Chinese quickstart](README.zh-CN.md#免费快速开始). `RADAR_LLM_BASE_URL` is any OpenAI-compatible endpoint, including a local one with an empty `RADAR_LLM_API_KEY`.
+
 ## Why
 
 A new name leaves a trail, in this order:
@@ -225,6 +227,45 @@ AIsa (`AISA_API_KEY`, or `aisa login` with the AIsa CLI) answers what Glasser do
 
 The model that judges names and proposes phrases: any OpenAI-compatible endpoint you name with `RADAR_LLM_BASE_URL` (with `RADAR_LLM_API_KEY`, and `RADAR_LLM_MODEL` in place of the models in `config.json`), else AIsa's chat. Glasser sells no model calls. With neither, the name judge is skipped and the report says so, and the keyword table holds the names alone.
 
+## Optional: DataForSEO direct
+
+This path does not go through Glasser or AIsa. It stays off unless both variables are set. Either one missing means no request and the free report is unchanged. The login and password are sent as HTTP Basic auth and are not written to logs, the report, or the state file.
+
+```bash
+export DATAFORSEO_LOGIN=...
+export DATAFORSEO_PASSWORD=...
+```
+
+Only shortlisted terms are sent: opportunity tier `do` (the score cleared `do_now` or `do_now_free`) or `watch`. Skip, and the rest of the candidate pool, are not queried. Search volume and keyword difficulty are each one batch.
+
+```json
+"dataforseo": {
+  "daily_budget_usd": 0.10,
+  "location_code": 2840,
+  "language_code": "en",
+  "cache_days": 7,
+  "trends": "fallback"
+}
+```
+
+| Key | Default | Role |
+|---|---|---|
+| `daily_budget_usd` | `0.10` | Stop calling once today's spend reaches this. Spend is the `cost` field of each response, stored in `state/dataforseo.json` |
+| `location_code` | `2840` | United States |
+| `language_code` | `en` | Language |
+| `cache_days` | `7` | Do not query the same term again inside this window |
+| `trends` | `fallback` | Call DataForSEO Google Trends only after pytrends or trends.google.com failed or was rate-limited for that term. `off` never calls it |
+
+Prices below are what DataForSEO published on its pricing pages on 2026-11-30. The live search-volume call is $0.09, not about $0.05.
+
+- Google Ads search volume, live (`/v3/keywords_data/google_ads/search_volume/live`): **$0.09 per request**, up to 1,000 keywords, billed per request. The standard queue is $0.06 per task; this path uses live. [Pricing](https://dataforseo.com/pricing/keywords-data/google-ads)
+- Keyword difficulty, live (`/v3/dataforseo_labs/google/bulk_keyword_difficulty/live`): **$0.012 per task plus $0.00012 per keyword**. Ten keywords cost $0.0132. [Pricing](https://dataforseo.com/pricing/dataforseo-labs/dataforseo-google-api)
+- Google Trends explore, live (`/v3/keywords_data/google_trends/explore/live`): **$0.011 per request**, up to 5 keywords. An older sample response in the docs shows $0.009; the pricing page is the one to use. [Pricing](https://dataforseo.com/pricing/keywords-data/google-trends)
+
+About 10 shortlisted terms, cold cache, free Trends still working: $0.09 + $0.0132 ≈ **$0.103** for the day. The default $0.10 budget lets both calls go out (the difficulty call lands a few tenths of a cent over the cap) and then stops, so the Trends fallback is not sent. A cache hit costs $0. To also buy Trends after a free-client failure, raise the budget to about $0.13 (10 terms need two Trends requests, $0.022).
+
+Monthly volume and KD are printed on the opportunity row. Volume above 0 and KD at or under 30 multiplies page-one room by 1.25, capped at 1. A term under 30 days old with 0 volume is not treated as "nobody searches this": new names often have no Ads history yet.
+
 **Optional: `GOANYAPI_API_KEY`** ([goanyapi.com](https://goanyapi.com/r/ga-95708898fb), a referral link: if you sign up through it, I get a reward) improves the keyword table in two ways, for about $0.07 a day: it adds Google Trends' related queries for each name, and it reads the curve of the names and the bigger generic terms (1,000 searches a month or more, eight rows at most) from 30 days of daily data for one country, settled to yesterday. Those rows show the country after "Now", as in `still rising (US)`. Without the key the table is built from the model's phrases and the worldwide series alone. The service is young (first released in August 2026); in our tests calls took 20 to 55 seconds and about one in ten failed, so the radar tries twice, reports a failure in the table and carries on. That link is a referral link too.
 
 Without a key the free signals still run (Hugging Face, GitHub, sitemaps, Search Console); without a model the report lists every term unsorted, because nothing judges which are names.
@@ -251,7 +292,7 @@ cp config.example.json config.json      # then edit: your X accounts, sitemaps, 
 python -m radar daily --out report.md
 ```
 
-The first run builds its snapshots: yesterday's X vocabulary, star counts and sitemap URLs do not exist yet, so only GitHub breakouts (which need no yesterday) are reported. From the second run on, every signal reports what changed.
+The first run builds its snapshots: yesterday's X vocabulary, star counts and sitemap URLs do not exist yet, so only GitHub breakouts (which need no yesterday) are reported. From the second run on, every signal reports what changed. TikTok Creative Center, Civitai, Wikipedia and Bluesky follow the same rule and write `state/signal_*.json.gz`. Google autocomplete is not a discovery source: it runs on names that passed the early score, caches for 7 days, and multiplies OpportunityScore by `autocomplete.boost` (default 1.08) when Google offers the phrase back exactly.
 
 Two commands (without a clone, `uvx new-term-radar` in place of `python -m radar`):
 
@@ -262,7 +303,7 @@ python -m radar daily --skip x,hf --out report.md  # everything else, once a day
 
 `sources` writes a report only when there is a new name. `daily` with `--skip x,hf` lists what `sources` kept in the last 24 hours. If you run only once a day, use `python -m radar daily` and skip nothing.
 
-Other flags: `--skip` takes any of `x,hf,breakout,sitemaps,newsites,revenue,asks,sellers,feeds,money,sidelights,gsc,review,judge,usecases`; `--new-sites` runs the weekly signal today; `--mail` sends the report (below); `--state DIR` moves the database and snapshots.
+Other flags: `--skip` takes any of `x,hf,breakout,sitemaps,newsites,revenue,asks,sellers,feeds,money,sidelights,gsc,review,judge,usecases,tiktok,civitai,wiki,bsky,autocomplete`; `--new-sites` runs the weekly signal today; `--mail` sends the report (below); `--state DIR` moves the database and snapshots.
 
 ## What a report looks like
 
@@ -297,13 +338,18 @@ and from `sources`:
 | Key | What it is |
 |---|---|
 | `lang` | `"en"` or `"zh"`: the language of the report |
-| `x_accounts` | `labs` and `bloggers`: X handles to read. Labs say names first; pick the bloggers your field's new terms spread through |
+| `x_accounts` | `labs`, `bloggers`, and `consumer`: X handles to read. Labs say names first; bloggers are who a new term spreads through; `consumer` is the 22 English accounts in `config.example.json`. `python -m radar x-accounts` prints every handle |
 | `sitemaps` | Sites whose new pages you want to see. `index` is a sitemap, or a sitemap index when `shards` (a regex) picks which sub-sitemaps to read. `pause` is the seconds between requests to that site. `strip_locale` drops `/en/`, `/zh-CN/` prefixes so one entry in many languages counts once |
 | `topics` | Name and regex: each topic gets its own section listing the leads, repos and queries that match |
 | `known_terms` | Terms you already have a page for, or never want reported. A lead that contains one, or is contained in one, is marked and not kept for review |
 | `stop_words` | Everyday words of your field, added to the built-in list (which is tuned for AI tooling) |
 | `judge` | `model` (any chat model on AIsa or your own endpoint; `RADAR_LLM_MODEL` replaces it there) and `min_score` (0.5) |
-| `breakout` | `window_days`, `min_stars`, `velocity_min` (stars a day), `delta_min` (stars since yesterday); optional shadow queries `young_days`/`young_min_stars` (young fast-growing repos) and `late_days`/`late_min_stars` (older repos breaking out now); newly emerged breakouts (`is_new`) are kept ahead of old repos in the top-15 report slice |
+| `breakout` | `window_days`, `min_stars`, `velocity_min` (stars a day), `delta_min` (stars since yesterday), `min_age_days` (default 2: stars/age counts only after that; a younger repo needs a gain since the last snapshot). Spam keywords and a description copied across repos are dropped. Optional shadow queries `young_days`/`young_min_stars` (young fast-growing repos) and `late_days`/`late_min_stars` (older repos breaking out now); newly emerged breakouts (`is_new`) are kept ahead of old repos in the top-15 report slice |
+| `tiktok_creative` | Trending hashtags and songs from TikTok Creative Center. `enabled` (default true), `region` (US), `period` (7), `limit` (20), `retries` (2). A block is logged and skipped |
+| `civitai_models` | New and most-downloaded LoRA and checkpoint models, `nsfw` false. Generic names are dropped. `limit` 15 |
+| `wikipedia` | Pageview spikes (`top` 50, `spike` 3, `min_views` 20000) and new articles that keep at least `min_edits` (2). `lang` en |
+| `bluesky` | Trending topics from the public AppView, no auth. `limit` 20 |
+| `autocomplete` | Enrichment for names past the early score, not a discovery source. `cache_days` 7, `pause` 0.4, `per_day` 12, `boost` 1.08 |
 | `new_sites` | `queries`: a name and a SQL LIKE pattern on the domain (`"%ai%"`), one paid query each; `weekday` (0 = Monday) |
 | `review` | `after_days` (14) and `per_day` (5 leads a day) |
 | `usecases` | The keyword table. `per_day` (names read a day, 0 = off), `model`, `benchmark` (the keyword sizes are compared with), `min_volume` (monthly searches a phrase needs), `min_daily` (searches a day for "prioritize"), `recheck_days` (3), `related` (use related queries when `GOANYAPI_API_KEY` is set), `related_geo` (`US`), `country_trends` (read the bigger rows' curves from that country), `country_min_volume` (1000) and `country_max` (8) |

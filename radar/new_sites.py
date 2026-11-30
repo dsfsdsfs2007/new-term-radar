@@ -22,7 +22,7 @@ import re
 from datetime import date, timedelta
 from pathlib import Path
 
-from . import aisa, backend, site_words, snap
+from . import aisa, backend, paid, site_words, snap
 from .i18n import t
 from .terms import STOP
 
@@ -67,6 +67,8 @@ def new_sites(cfg: dict, state: Path, today: date | None = None) -> dict:
         try:
             result, spent = backend.rest(PATH, _task(c, today, pattern))
         except aisa.AisaError as exc:
+            if paid.is_no_key(exc):
+                return {"skipped": True, "no_key": True, "sites": [], "terms": [], "errors": []}
             errors.append(f"{name}: {exc}")
             continue
         cost, answered = cost + spent, answered + 1

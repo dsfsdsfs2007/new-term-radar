@@ -32,6 +32,148 @@
 
 适合围绕新词做页面、写内容、做产品的人：AI 工具站的 SEO、Newsletter、导航站，或者任何想在「Strata」「Seedance」出现当天就知道的人。比趋势曲线早多少，目前只核对过一个例子：雷达报出 Strata，比它在 DataForSEO Trends 里起量早 3 天（见[实测过什么](#实测过什么没测过什么)）。
 
+## 免费快速开始
+
+不配置任何付费 key 也能跑完一天。没有 `DATAFORSEO_LOGIN` / `DATAFORSEO_PASSWORD` 时，直连 DataForSEO 不发请求；经 Glasser / AIsa 的搜索量和 Trends、GoAnyAPI、TikHub、新站查询也会自己跳过，报告里写明跳过了哪些。X 没有付费 key 时改读本地帖子文件（见下面）。剩下的是公开页面：Hugging Face、GitHub、站点地图、Product Hunt、Show HN、OpenRouter、App Store、awesome 列表，以及这层免费信号：
+
+- Google Trends 的非官方读法（装了 [pytrends](https://pypi.org/project/pytrends/) 就用它，否则直接请求 trends.google.com）。最后两天的数据不算数。被限流或打不开就停，不拖垮整次运行。
+- YouTube Shorts 近似（官方 Data API，`videoDuration=short`，需要免费的 `YOUTUBE_API_KEY`；没有 key 就跳过）
+- Google Trending Now（非官方 RSS，接口会变）
+- Reddit 热帖（公开 `.json`，可能 403）
+- crt.sh 上近 7 天的新证书名
+- TikTok Creative Center 的热门话题和热门歌曲（默认美国，`tiktok_creative.region` 可改）。没有官方 key，页面经常拦；被拦就记下并跳过，其他源继续
+- Civitai 公开接口里的新模型和下载最多的模型（`nsfw=false`）。太泛的名字（lora、checkpoint、test）丢掉
+- 维基百科：英文站每天的浏览量暴增（相对上次快照，去掉常青页面），以及主命名空间里新建且留下了至少两次编辑的条目
+- Bluesky 公开 AppView 的热门话题（不登录）
+- Google 自动补全不是发现源。早期分过了线的名字，才会去问 `suggestqueries.google.com`（词本身，以及「词 ai」「词 app」「how to 词」「词 free」）。结果缓存 7 天。Google 原样补出这个词时，机会分乘 `autocomplete.boost`（默认 1.08）
+
+第一次跑这四个发现源只写 `state/signal_*.json.gz`，不报新词。之后只报上次快照里没有的名字。每个源自己捕获全部异常（含 `IncompleteRead`）。
+
+```bash
+pip install -e .
+python -m radar daily --out report.md
+python -m radar daily --out report.md --lang zh
+```
+
+名字判断和用途词提取走任意 OpenAI 兼容接口。本地 Ollama 可以不填 key：
+
+```bash
+export RADAR_LLM_BASE_URL=http://127.0.0.1:11434/v1
+export RADAR_LLM_MODEL=llama3.2
+export RADAR_LLM_API_KEY=
+```
+
+不设这三项、也没有 AIsa key 时，判断会跳过，报告照样写出来。
+
+### 免费的 X：本地帖子文件
+
+付费的 X 接口（Glasser / AIsa）照旧优先。没有 key 时，如果帖子文件存在，就用它跑原来的 X 逻辑：名字要在关注账号过去 60 天的用词里没出现过；两个账号都提到，或者一个账号且赞数 ≥ 100 并且看起来确实是名字。文件里只认最近 30 小时的帖子（和原来的回看窗口一样）。第一次运行只建词表，不报名字。
+
+默认路径是 `state/x_posts.jsonl`（`--state` 那个目录）。换路径用环境变量 `RADAR_X_POSTS_FILE`，或配置里的 `x_posts_file`。文件不存在、是空的、或没有窗口内的帖子，X 这一路跳过，报告里写明路径。
+
+JSONL，一行一条：
+
+```json
+{"id":"123","handle":"usesummrs","text":"Hotel Lobby AI is everywhere","created_at":"2026-11-30T08:00:00Z","like_count":120,"url":"https://x.com/usesummrs/status/123"}
+```
+
+`id` 相同的行只留最后一行。`handle` 必须在关注列表里（大小写不敏感，可以带 `@`）。`created_at` 用 UTC 的 ISO 8601。坏行会丢掉，不会让整次运行失败。
+
+关注列表在 `config.json` 的 `x_accounts`：`labs`、`bloggers`，以及 `consumer`。`consumer` 是 22 个英文账号，按这个顺序：usesummrs、noiz_ai、icreatelife、GlitterPixely、PrometheanAIX、YourAlphaMom、minchoi、EHuanglu、CharaspowerAI、apob_ai、makeugc、junwatu、0xAIlabs、FramiaPro、Bored2AI、yohirakun、veoseebot、heizzai、OscarBaftaAi、alikbilyalov999、VivaReelai、aitrendvideo_io。这些账号提到的名字，早期分按消费意图算。打印全部账号给抓取程序：
+
+```bash
+python -m radar x-accounts
+```
+
+一行一个 handle。
+
+强信号可以推到 Telegram 或飞书。两个都没配就什么都不发。
+
+```bash
+export TELEGRAM_BOT_TOKEN=...
+export TELEGRAM_CHAT_ID=...
+export FEISHU_WEBHOOK_URL=https://open.feishu.cn/open-apis/bot/v2/hook/...
+```
+
+`config.example.json` 里 `feeds.toolish` 是 `off`，热搜里的梗和模板名会留下来（代码默认仍是 `strict`，和以前一样只留工具味的词）。`consumer_templates` 和 `suggest` 在示例里打开，会给高分名字补一组消费向搜索词。中文报告把 `lang` 改成 `zh`，或加上 `--lang zh`。
+
+```json
+{
+  "lang": "zh",
+  "feeds": {"toolish": "off"},
+  "entities": {"enabled": true, "llm_confirm": false},
+  "early": {
+    "enabled": true,
+    "min_score": 0.6,
+    "dev_families": ["github"],
+    "velocity_cap": {"github": 0.45},
+    "velocity_floor": {"short": 0.75, "search": 0.75, "reddit": 0.75, "tiktok": 0.8, "civitai": 0.6, "bsky": 0.55, "wiki": 0.4},
+    "weights": {"breadth": 0.25, "velocity": 0.15, "novelty": 0.15, "intent": 0.35, "name": 0.10}
+  },
+  "opportunity": {"do_now": 0.35, "do_now_free": 0.18, "watch": 0.15, "momentum_now": 0.7},
+  "usecases": {"consumer_templates": true, "suggest": true}
+}
+```
+
+早期分把多源交叉、速度、新鲜度、消费意图和名字分加在一起，消费意图权重最大。TikTok 0.85，Civitai 0.65，维基百科和 Bluesky 0.55，和短视频、热搜分开计来源，所以同一个名字出现在两边时多源交叉会上去。只有 GitHub 的词，速度先按「日均星数 / 爆发门槛」归一，再被 `velocity_cap` 封顶（默认 0.45），所以一个涨星仓库不会单靠速度过 0.6。短视频、热搜、Reddit 当天出现时速度有下限（`velocity_floor`），TikTok、Civitai、Bluesky 也有各自的下限。达到 `min_score`（或来源足够多）才继续查搜索量和 Trends；有付费 key 时也只有这些词会花钱。想恢复「仓库速度记满 1」，把 `velocity_cap.github` 设成 `1`。
+
+Google 已经能原样补全的名字，机会分再乘 `autocomplete.boost`（默认 1.08）。补全结果写在关键词表下面，缓存 7 天（`state/autocomplete.json`）。
+
+### 公开信号（不要 key）
+
+| 键 | 默认 | 作用 |
+|---|---|---|
+| `tiktok_creative` | 开，`region` US，`period` 7，`limit` 20，`retries` 2 | 热门话题和歌曲。被拦就跳过 |
+| `civitai_models` | 开，`limit` 15，`nsfw` false | 最新和按天下载最多的 LoRA / Checkpoint |
+| `wikipedia` | 开，`lang` en，`top` 50，`spike` 3，`min_views` 20000，`min_edits` 2 | 浏览量暴增，以及活下来的新条目 |
+| `bluesky` | 开，`limit` 20 | 热门话题 |
+| `autocomplete` | 开，`cache_days` 7，`pause` 0.4，`per_day` 12，`boost` 1.08 | 只补全已经过早期分的名字 |
+
+`--skip` 可以单独关掉 `tiktok`、`civitai`、`wiki`、`bsky`、`autocomplete`。
+
+关键词表仍保留原来的优先 / 观察 / 跳过。旁边另有机会分：`需求 × 势头 × 首页空间 × 变现 × 寿命`。有搜索量和首页数据时用实测；没有 key 时，需求用免费 Trends 的涨跌顶上（不是搜索次数），首页和变现用估计值，并在表里标 `~`。「立即做」在有搜索量时要 ≥ `do_now`（默认 0.35）且势头还高；没有搜索量时用更低的 `do_now_free`。曲线读不出是观察，已经回落是跳过。
+
+### 可选：直连 DataForSEO
+
+不经过 Glasser 或 AIsa。两个环境变量都有才启用；少一个就什么都不发，免费路径照旧。登录名和密码只放在 HTTP Basic 里，不进日志、报告和 state。
+
+```bash
+export DATAFORSEO_LOGIN=...
+export DATAFORSEO_PASSWORD=...
+```
+
+只查机会分已经入围的词：档位是立即做（分数过了 `do_now` 或 `do_now_free`，代码里的 tier 是 `do`）或观察（`watch`）。跳过的词、以及没进机会分的整池候选，都不会发请求。搜索量和关键词难度各打成一批。
+
+`config.json`：
+
+```json
+"dataforseo": {
+  "daily_budget_usd": 0.10,
+  "location_code": 2840,
+  "language_code": "en",
+  "cache_days": 7,
+  "trends": "fallback"
+}
+```
+
+| 键 | 默认 | 作用 |
+|---|---|---|
+| `daily_budget_usd` | `0.10` | 当天花费达到这个数之后不再发请求。花费取每次响应里的 `cost`，记在 `state/dataforseo.json` |
+| `location_code` | `2840` | 美国 |
+| `language_code` | `en` | 语言 |
+| `cache_days` | `7` | 同一个词在这几天内不重复查 |
+| `trends` | `fallback` | 只有免费 Trends（pytrends 或 trends.google.com）失败或被限流时，才用 DataForSEO 的 Google Trends。`off` 则完全不查走势 |
+
+价格按 DataForSEO 官网在 2026-11-30 公布的数字，不是大约 5 美分：
+
+- Google Ads 搜索量 Live（`/v3/keywords_data/google_ads/search_volume/live`）：**一次请求 $0.09**，一次最多 1000 个词，按请求收费，不是按词。标准队列是一次 $0.06，这里用的是 Live。[定价](https://dataforseo.com/pricing/keywords-data/google-ads)
+- 关键词难度 Live（`/v3/dataforseo_labs/google/bulk_keyword_difficulty/live`）：**$0.012 一次，再加每个词 $0.00012**。10 个词是 $0.0132。[定价](https://dataforseo.com/pricing/dataforseo-labs/dataforseo-google-api)
+- Google Trends Explore Live（`/v3/keywords_data/google_trends/explore/live`）：**一次请求 $0.011**，一次最多 5 个词。文档里的旧示例写过 $0.009，以定价页为准。[定价](https://dataforseo.com/pricing/keywords-data/google-trends)
+
+大约 10 个入围词、缓存是空的、免费走势还能用：搜索量 $0.09 + 难度 $0.0132 ≈ **$0.103**。默认预算 $0.10 够发出这两次（第二次会略微越过预算），然后停，走势回退不会再发。缓存命中则是 $0。想在免费走势失败时也查 Trends，把预算调到大约 $0.13（10 个词要两次、共 $0.022）。
+
+月搜和难度写在机会分那一行。月搜大于 0 且难度 ≤ 30 时，首页空间按 1.25 倍抬高（封顶 1）。新词经常没有 Ads 历史：出现不足 30 天、月搜为 0 时，不把需求打成「没人搜」。
+
 ## 为什么做这个
 
 一个新名字会按这个顺序留下痕迹：
@@ -292,13 +434,13 @@ python -m radar daily --skip x,hf --out report.md  # 其余全部，每天一次
 | 字段 | 含义 |
 |---|---|
 | `lang` | `"en"` 或 `"zh"`：报告的语言 |
-| `x_accounts` | `labs` 和 `bloggers`：要读的 X 账号。实验室最先说出名字；博主选你这个领域里新词靠谁传开 |
+| `x_accounts` | `labs`、`bloggers`、`consumer`：要读的 X 账号。实验室最先说出名字；博主选你这个领域里新词靠谁传开；`consumer` 是面向普通用户的账号，提到的名字按消费意图打分。`python -m radar x-accounts` 把它们逐行打出来 |
 | `sitemaps` | 想看哪些站新增了什么页面。`index` 是一个 sitemap；如果它是 sitemap 索引，用 `shards`（正则）挑要读的子 sitemap。`pause` 是对这个站两次请求之间的秒数。`strip_locale` 去掉 `/en/`、`/zh-CN/` 这类前缀，同一条目的多语言版本只算一次 |
 | `topics` | 名称和正则：每个主题单独一节，列出匹配的线索、仓库和查询 |
 | `known_terms` | 你已经有页面的词，或者永远不想看到的词。包含它或被它包含的线索会被标出，不进入复盘 |
 | `stop_words` | 你这个领域的日常用词，追加到内置列表（内置列表是按 AI 工具领域调的） |
 | `judge` | `model`（AIsa 或你自己接口上的任意对话模型；用自己的接口时 `RADAR_LLM_MODEL` 会替换它）和 `min_score`（默认 0.5） |
-| `breakout` | `window_days`、`min_stars`、`velocity_min`（每天涨星）、`delta_min`（比昨天多的星）；可选影子查询 `young_days`/`young_min_stars`（刚出生涨得快的年轻仓库）和 `late_days`/`late_min_stars`（更早创建但最近起量的仓库）；当天首次达到爆发标准的新仓库（`is_new`）在前 15 条展示切片中优先保留 |
+| `breakout` | `window_days`、`min_stars`、`velocity_min`（每天涨星）、`delta_min`（比昨天多的星）、`min_age_days`（默认 2：未满这么多天时，星数除以年龄不算数，要有上次快照之后的涨幅才算）。带 executor、cheat、mev bot、portable workspace 这类字，或同一段简介复制到多个仓库的，会丢掉。可选影子查询 `young_days`/`young_min_stars`（刚出生涨得快的年轻仓库）和 `late_days`/`late_min_stars`（更早创建但最近起量的仓库）；当天首次达到爆发标准的新仓库（`is_new`）在前 15 条展示切片中优先保留 |
 | `new_sites` | `queries`：名称和域名的 SQL LIKE 模式（`"%ai%"`），每个是一次付费查询；`weekday`（0 = 周一） |
 | `review` | `after_days`（14）和 `per_day`（每天复盘 5 条） |
 | `usecases` | 新词表。`per_day`（每天读几个名字，0 = 关闭）、`model`、`benchmark`（用来比规模的基准词）、`min_volume`（写法至少要有的月搜索量）、`min_daily`（判为「优先」所需的日搜）、`recheck_days`（3）、`related`（设了 `GOANYAPI_API_KEY` 时是否用相关查询）、`related_geo`（`US`）、`country_trends`（规模较大的行改读该国数据）、`country_min_volume`（1000）、`country_max`（8） |

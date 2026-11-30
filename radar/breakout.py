@@ -30,7 +30,12 @@ from .i18n import t
 PAGES = 2
 TOP = 15
 FLAGGED_DAYS = 30
+MIN_AGE_DAYS = 2
 API = "https://api.github.com"
+# Stars-per-day on a repo born yesterday is how template dumps get in. These phrases
+# showed up together on the first run: executors, cheats, MEV bots, portable workspaces.
+SPAM = re.compile(r"executor|cheat|mev[\s/\-]*(?:solana[\s/\-]*)?bots?|portable workspace", re.I)
+BOILERPLATE_LEN = 20
 
 
 def _get(path: str) -> dict:
@@ -51,17 +56,45 @@ def _speed(row: dict) -> int:
     return -max(row["velocity"], row["delta"] or 0)
 
 
+def _desc(text: str) -> str:
+    return re.sub(r"\s+", " ", (text or "").strip().lower())
+
+
+def spam_names(repos: list[dict]) -> set[str]:
+    """Repos to drop: a spam keyword, or the same long description copied across repos."""
+    norms = [_desc(r.get("description") or "") for r in repos]
+    counts: dict[str, int] = {}
+    for text in norms:
+        if len(text) >= BOILERPLATE_LEN:
+            counts[text] = counts.get(text, 0) + 1
+    drop = set()
+    for repo, text in zip(repos, norms):
+        blob = f"{repo.get('description') or ''} {repo.get('full_name') or ''}"
+        if SPAM.search(blob) or (len(text) >= BOILERPLATE_LEN and counts[text] >= 2):
+            drop.add(repo["full_name"])
+    return drop
+
+
 def score(repos: list[dict], before: dict[str, int] | None, now: datetime,
-          velocity_min: int = 200, delta_min: int = 400) -> list[dict]:
-    """Repos that break out, fastest first. `repos` items are GitHub search results."""
+          velocity_min: int = 200, delta_min: int = 400, min_age_days: float = MIN_AGE_DAYS) -> list[dict]:
+    """Repos that break out, fastest first. `repos` items are GitHub search results.
+
+    Stars divided by age counts only once the repo is `min_age_days` old. Younger than
+    that, only a gain since the previous star snapshot qualifies. Spam keywords and a
+    description repeated inside this batch are left out.
+    """
+    spam = spam_names(repos)
     out = []
     for r in repos:
+        if r["full_name"] in spam:
+            continue
         created = datetime.fromisoformat(r["created_at"].replace("Z", "+00:00"))
-        age = max((now - created).total_seconds() / 86400, 1.0)
+        age = max((now - created).total_seconds() / 86400, 0.0)
         stars = r["stargazers_count"]
-        velocity = stars / age
+        velocity = stars / max(age, 1.0)
         delta = stars - before[r["full_name"]] if before and r["full_name"] in before else None
-        if velocity < velocity_min and (delta is None or delta < delta_min):
+        gained = delta is not None and delta >= delta_min
+        if not ((age >= min_age_days and velocity >= velocity_min) or gained):
             continue
         owner, name = r["full_name"].split("/", 1)
         out.append({"repo": r["full_name"], "owner": owner, "name": name, "stars": stars,
@@ -127,10 +160,12 @@ def breakouts(cfg: dict, state: Path) -> dict:
             pass
     path = state / "gh_stars.json.gz"
     before = snap.load(path)
+    repos = [r for r in repos if r["full_name"] not in spam_names(repos)]
     all_rows = []
     now = datetime.now(timezone.utc)
+    min_age = c.get("min_age_days", MIN_AGE_DAYS)
     for r in repos:
-        all_rows += score([r], before, now, c["velocity_min"], c["delta_min"])
+        all_rows += score([r], before, now, c["velocity_min"], c["delta_min"], min_age)
     all_rows.sort(key=_speed)
     if repos:
         snap.save(path, {r["full_name"]: r["stargazers_count"] for r in repos})
@@ -153,7 +188,7 @@ def breakouts(cfg: dict, state: Path) -> dict:
         row["variants"] = variants(row, display)
         gain = t("note_breakout_gain", delta=row["delta"]) if row["delta"] is not None else ""
         terms.append({"term": row["variants"][0], "recent": 1, "variants": row["variants"], "repo": row["repo"],
-                      "born": row.get("born", ""),
+                      "born": row.get("born", ""), "stars_per_day": row["velocity"],
                       "note": t("note_breakout", repo=row["repo"], stars=row["stars"], velocity=row["velocity"], gain=gain),
                       "examples": [f"{row['repo']}: {row['description']}"]})
     return {"searched": len(repos), "first_run": before is None, "repos": rows, "terms": terms,
