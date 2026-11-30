@@ -34,12 +34,30 @@ def _life(row: dict, cfg: dict) -> float:
     return float(table.get("unknown", 0.8))
 
 
+def _kd_factor(row: dict) -> float | None:
+    """A boost when Ads volume is real and keyword difficulty is low. A high score shrinks room."""
+    kd = row.get("kd")
+    if not isinstance(kd, (int, float)) or int(row.get("volume") or 0) <= 0:
+        return None
+    if kd <= 30:
+        return 1.25
+    if kd >= 70:
+        return 0.7
+    return None
+
+
 def _demand(row: dict, cfg: dict) -> tuple[float, bool]:
-    """(value, measured). A known per_day is measured. A missing volume is a stand-in."""
+    """(value, measured). A known per_day is measured. A missing volume is a stand-in.
+
+    A DataForSEO zero on a term younger than 30 days is not evidence of no demand:
+    new names often have no Ads history yet, so the stand-in stays.
+    """
     block = _block(cfg)
     stand = block.get("stand_in") or {}
     anchor = float(block.get("demand_anchor") or 3000) or 3000.0
     per = row.get("per_day")
+    if row.get("dfs_young") and not per:
+        per = None
     if per is not None:
         per = int(per)
         if per <= 0:
@@ -69,8 +87,12 @@ def _room(row: dict, cfg: dict) -> tuple[float, bool]:
     comp = row.get("competition") or {}
     serp = row.get("serp") or {}
     label = comp.get("verdict") or serp.get("verdict")
+    factor = _kd_factor(row)
     if not label or label not in table:
-        return float(stand.get("room", 0.75)), False
+        base = float(stand.get("room", 0.75))
+        if factor is None:
+            return base, False
+        return min(base * factor, 1.0), True
     value = float(table[label])
     kgr = comp.get("kgr")
     if isinstance(kgr, (int, float)):
@@ -81,6 +103,8 @@ def _room(row: dict, cfg: dict) -> tuple[float, bool]:
     features = [str(f) for f in (comp.get("features") or [])]
     if any(f == "ai_overview" or "ai_overview" in f for f in features):
         value *= 0.8
+    if factor is not None:
+        value *= factor
     return min(value, 1.0), True
 
 

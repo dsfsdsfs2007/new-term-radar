@@ -47,6 +47,10 @@ DEFAULTS = {
                     "room": {"open": 1.0, "mixed": 0.6, "crowded": 0.2, "beatable": 1.0, "contested": 0.6, "platform-held": 0.2},
                     "stand_in": {"demand_rose": 0.85, "demand_flat": 0.45, "demand_unknown": 0.55, "room": 0.75,
                                  "money_consumer": 0.55, "money_dev": 0.25}},
+    # Direct DataForSEO. Off until DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD are both set.
+    # trends=fallback asks Google Trends only after the free client failed for that term.
+    "dataforseo": {"daily_budget_usd": 0.10, "location_code": 2840, "language_code": "en",
+                   "cache_days": 7, "trends": "fallback"},
     "breakout": {"window_days": 14, "min_stars": 300, "velocity_min": 200, "delta_min": 400},
     "new_sites": {"queries": {"ai": "%ai%"}, "weekday": 0, "window_days": 90, "min_etv": 1000, "min_keywords": 20,
                   "words": 10},

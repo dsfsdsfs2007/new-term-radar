@@ -32,7 +32,7 @@ A daily report of the names that are starting to surge in AI: new models, produc
 
 Built for people who make pages, posts or products around new terms: SEO for AI tool sites, newsletters, directories, anyone who wants to know about "Strata" or "Seedance" the day it appears. In the one case checked so far, Strata, the radar named it three days before its rise in DataForSEO Trends ([what we measured](#what-we-measured-and-what-we-have-not)).
 
-The run completes with no paid keys. Paid reads (Glasser, AIsa, GoAnyAPI, TikHub, TrustMRR, YouTube) skip themselves. With no X key, signal ① reads `state/x_posts.jsonl` (`RADAR_X_POSTS_FILE`); `python -m radar x-accounts` prints the watchlist. A free Google Trends fallback, consumer feeds, entity merging, an early-score gate (GitHub velocity is capped; consumer lists have a floor) and an opportunity score (demand × momentum × room × money × lifespan, beside the original prioritize / watch / skip rule) are documented in [the Chinese quickstart](README.zh-CN.md#免费快速开始). `RADAR_LLM_BASE_URL` is any OpenAI-compatible endpoint, including a local one with an empty `RADAR_LLM_API_KEY`.
+The run completes with no paid keys. Paid reads (Glasser, AIsa, GoAnyAPI, TikHub, TrustMRR, YouTube) skip themselves. Direct DataForSEO stays off unless both `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD` are set. With no X key, signal ① reads `state/x_posts.jsonl` (`RADAR_X_POSTS_FILE`); `python -m radar x-accounts` prints the watchlist. A free Google Trends fallback, consumer feeds, entity merging, an early-score gate (GitHub velocity is capped; consumer lists have a floor) and an opportunity score (demand × momentum × room × money × lifespan, beside the original prioritize / watch / skip rule) are documented in [the Chinese quickstart](README.zh-CN.md#免费快速开始). `RADAR_LLM_BASE_URL` is any OpenAI-compatible endpoint, including a local one with an empty `RADAR_LLM_API_KEY`.
 
 ## Why
 
@@ -226,6 +226,45 @@ With `GLASSER_API_KEY` set, the paid data goes through [Glasser](https://link.gl
 AIsa (`AISA_API_KEY`, or `aisa login` with the AIsa CLI) answers what Glasser does not sell: Google searches with operators (⑨'s `site:` searches for Google's new pages). With an AIsa key and no Glasser key, everything goes through AIsa, X included, as before 0.8.
 
 The model that judges names and proposes phrases: any OpenAI-compatible endpoint you name with `RADAR_LLM_BASE_URL` (with `RADAR_LLM_API_KEY`, and `RADAR_LLM_MODEL` in place of the models in `config.json`), else AIsa's chat. Glasser sells no model calls. With neither, the name judge is skipped and the report says so, and the keyword table holds the names alone.
+
+## Optional: DataForSEO direct
+
+This path does not go through Glasser or AIsa. It stays off unless both variables are set. Either one missing means no request and the free report is unchanged. The login and password are sent as HTTP Basic auth and are not written to logs, the report, or the state file.
+
+```bash
+export DATAFORSEO_LOGIN=...
+export DATAFORSEO_PASSWORD=...
+```
+
+Only shortlisted terms are sent: opportunity tier `do` (the score cleared `do_now` or `do_now_free`) or `watch`. Skip, and the rest of the candidate pool, are not queried. Search volume and keyword difficulty are each one batch.
+
+```json
+"dataforseo": {
+  "daily_budget_usd": 0.10,
+  "location_code": 2840,
+  "language_code": "en",
+  "cache_days": 7,
+  "trends": "fallback"
+}
+```
+
+| Key | Default | Role |
+|---|---|---|
+| `daily_budget_usd` | `0.10` | Stop calling once today's spend reaches this. Spend is the `cost` field of each response, stored in `state/dataforseo.json` |
+| `location_code` | `2840` | United States |
+| `language_code` | `en` | Language |
+| `cache_days` | `7` | Do not query the same term again inside this window |
+| `trends` | `fallback` | Call DataForSEO Google Trends only after pytrends or trends.google.com failed or was rate-limited for that term. `off` never calls it |
+
+Prices below are what DataForSEO published on its pricing pages on 2026-11-30. The live search-volume call is $0.09, not about $0.05.
+
+- Google Ads search volume, live (`/v3/keywords_data/google_ads/search_volume/live`): **$0.09 per request**, up to 1,000 keywords, billed per request. The standard queue is $0.06 per task; this path uses live. [Pricing](https://dataforseo.com/pricing/keywords-data/google-ads)
+- Keyword difficulty, live (`/v3/dataforseo_labs/google/bulk_keyword_difficulty/live`): **$0.012 per task plus $0.00012 per keyword**. Ten keywords cost $0.0132. [Pricing](https://dataforseo.com/pricing/dataforseo-labs/dataforseo-google-api)
+- Google Trends explore, live (`/v3/keywords_data/google_trends/explore/live`): **$0.011 per request**, up to 5 keywords. An older sample response in the docs shows $0.009; the pricing page is the one to use. [Pricing](https://dataforseo.com/pricing/keywords-data/google-trends)
+
+About 10 shortlisted terms, cold cache, free Trends still working: $0.09 + $0.0132 ≈ **$0.103** for the day. The default $0.10 budget lets both calls go out (the difficulty call lands a few tenths of a cent over the cap) and then stops, so the Trends fallback is not sent. A cache hit costs $0. To also buy Trends after a free-client failure, raise the budget to about $0.13 (10 terms need two Trends requests, $0.022).
+
+Monthly volume and KD are printed on the opportunity row. Volume above 0 and KD at or under 30 multiplies page-one room by 1.25, capped at 1. A term under 30 days old with 0 volume is not treated as "nobody searches this": new names often have no Ads history yet.
 
 **Optional: `GOANYAPI_API_KEY`** ([goanyapi.com](https://goanyapi.com/r/ga-95708898fb), a referral link: if you sign up through it, I get a reward) improves the keyword table in two ways, for about $0.07 a day: it adds Google Trends' related queries for each name, and it reads the curve of the names and the bigger generic terms (1,000 searches a month or more, eight rows at most) from 30 days of daily data for one country, settled to yesterday. Those rows show the country after "Now", as in `still rising (US)`. Without the key the table is built from the model's phrases and the worldwide series alone. The service is young (first released in August 2026); in our tests calls took 20 to 55 seconds and about one in ten failed, so the radar tries twice, reports a failure in the table and carries on. That link is a referral link too.
 

@@ -11,7 +11,8 @@ def english(monkeypatch):
     monkeypatch.delenv("GOANYAPI_API_KEY", raising=False)   # the optional source is off unless a test turns it on
     # Glasser and a model endpoint are off unless a test turns them on, and so is an AIsa key on the machine
     for name in ("GLASSER_API_KEY", "RADAR_LLM_BASE_URL", "RADAR_LLM_API_KEY", "RADAR_LLM_MODEL",
-                 "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "FEISHU_WEBHOOK_URL", "YOUTUBE_API_KEY"):
+                 "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "FEISHU_WEBHOOK_URL", "YOUTUBE_API_KEY",
+                 "DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD"):
         monkeypatch.delenv(name, raising=False)
     # The free Trends client and the consumer feeds are unofficial or public HTTP. Tests stub them.
     monkeypatch.setattr(trends_free, "interest", lambda *a, **k: ([], "no network in tests"))

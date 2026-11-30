@@ -34,7 +34,7 @@
 
 ## 免费快速开始
 
-不配置任何付费 key 也能跑完一天。DataForSEO 的搜索量和 Trends、GoAnyAPI、TikHub、新站查询会自己跳过，报告里写明跳过了哪些。X 没有付费 key 时改读本地帖子文件（见下面）。剩下的是公开页面：Hugging Face、GitHub、站点地图、Product Hunt、Show HN、OpenRouter、App Store、awesome 列表，以及这层免费信号：
+不配置任何付费 key 也能跑完一天。没有 `DATAFORSEO_LOGIN` / `DATAFORSEO_PASSWORD` 时，直连 DataForSEO 不发请求；经 Glasser / AIsa 的搜索量和 Trends、GoAnyAPI、TikHub、新站查询也会自己跳过，报告里写明跳过了哪些。X 没有付费 key 时改读本地帖子文件（见下面）。剩下的是公开页面：Hugging Face、GitHub、站点地图、Product Hunt、Show HN、OpenRouter、App Store、awesome 列表，以及这层免费信号：
 
 - Google Trends 的非官方读法（装了 [pytrends](https://pypi.org/project/pytrends/) 就用它，否则直接请求 trends.google.com）。最后两天的数据不算数。被限流或打不开就停，不拖垮整次运行。
 - YouTube Shorts 近似（官方 Data API，`videoDuration=short`，需要免费的 `YOUTUBE_API_KEY`；没有 key 就跳过）
@@ -111,6 +111,47 @@ export FEISHU_WEBHOOK_URL=https://open.feishu.cn/open-apis/bot/v2/hook/...
 早期分把多源交叉、速度、新鲜度、消费意图和名字分加在一起，消费意图权重最大。只有 GitHub 的词，速度先按「日均星数 / 爆发门槛」归一，再被 `velocity_cap` 封顶（默认 0.45），所以一个涨星仓库不会单靠速度过 0.6。短视频、热搜、Reddit 当天出现时速度有下限（`velocity_floor`），梗和模板更容易进表。达到 `min_score`（或来源足够多）才继续查搜索量和 Trends；有付费 key 时也只有这些词会花钱。想恢复「仓库速度记满 1」，把 `velocity_cap.github` 设成 `1`。
 
 关键词表仍保留原来的优先 / 观察 / 跳过。旁边另有机会分：`需求 × 势头 × 首页空间 × 变现 × 寿命`。有搜索量和首页数据时用实测；没有 key 时，需求用免费 Trends 的涨跌顶上（不是搜索次数），首页和变现用估计值，并在表里标 `~`。「立即做」在有搜索量时要 ≥ `do_now`（默认 0.35）且势头还高；没有搜索量时用更低的 `do_now_free`。曲线读不出是观察，已经回落是跳过。
+
+### 可选：直连 DataForSEO
+
+不经过 Glasser 或 AIsa。两个环境变量都有才启用；少一个就什么都不发，免费路径照旧。登录名和密码只放在 HTTP Basic 里，不进日志、报告和 state。
+
+```bash
+export DATAFORSEO_LOGIN=...
+export DATAFORSEO_PASSWORD=...
+```
+
+只查机会分已经入围的词：档位是立即做（分数过了 `do_now` 或 `do_now_free`，代码里的 tier 是 `do`）或观察（`watch`）。跳过的词、以及没进机会分的整池候选，都不会发请求。搜索量和关键词难度各打成一批。
+
+`config.json`：
+
+```json
+"dataforseo": {
+  "daily_budget_usd": 0.10,
+  "location_code": 2840,
+  "language_code": "en",
+  "cache_days": 7,
+  "trends": "fallback"
+}
+```
+
+| 键 | 默认 | 作用 |
+|---|---|---|
+| `daily_budget_usd` | `0.10` | 当天花费达到这个数之后不再发请求。花费取每次响应里的 `cost`，记在 `state/dataforseo.json` |
+| `location_code` | `2840` | 美国 |
+| `language_code` | `en` | 语言 |
+| `cache_days` | `7` | 同一个词在这几天内不重复查 |
+| `trends` | `fallback` | 只有免费 Trends（pytrends 或 trends.google.com）失败或被限流时，才用 DataForSEO 的 Google Trends。`off` 则完全不查走势 |
+
+价格按 DataForSEO 官网在 2026-11-30 公布的数字，不是大约 5 美分：
+
+- Google Ads 搜索量 Live（`/v3/keywords_data/google_ads/search_volume/live`）：**一次请求 $0.09**，一次最多 1000 个词，按请求收费，不是按词。标准队列是一次 $0.06，这里用的是 Live。[定价](https://dataforseo.com/pricing/keywords-data/google-ads)
+- 关键词难度 Live（`/v3/dataforseo_labs/google/bulk_keyword_difficulty/live`）：**$0.012 一次，再加每个词 $0.00012**。10 个词是 $0.0132。[定价](https://dataforseo.com/pricing/dataforseo-labs/dataforseo-google-api)
+- Google Trends Explore Live（`/v3/keywords_data/google_trends/explore/live`）：**一次请求 $0.011**，一次最多 5 个词。文档里的旧示例写过 $0.009，以定价页为准。[定价](https://dataforseo.com/pricing/keywords-data/google-trends)
+
+大约 10 个入围词、缓存是空的、免费走势还能用：搜索量 $0.09 + 难度 $0.0132 ≈ **$0.103**。默认预算 $0.10 够发出这两次（第二次会略微越过预算），然后停，走势回退不会再发。缓存命中则是 $0。想在免费走势失败时也查 Trends，把预算调到大约 $0.13（10 个词要两次、共 $0.022）。
+
+月搜和难度写在机会分那一行。月搜大于 0 且难度 ≤ 30 时，首页空间按 1.25 倍抬高（封顶 1）。新词经常没有 Ads 历史：出现不足 30 天、月搜为 0 时，不把需求打成「没人搜」。
 
 ## 为什么做这个
 

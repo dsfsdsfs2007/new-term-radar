@@ -66,7 +66,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
 
-from . import UA, aisa, backend, competition, curve, dotcom, goanyapi, markets, opportunity_score, paid, review, serpshape, snap, trends_free, wordage, yours
+from . import UA, aisa, backend, competition, curve, dataforseo, dotcom, goanyapi, markets, opportunity_score, paid, review, serpshape, snap, trends_free, wordage, yours
 
 POSTS_KEPT = 12
 POST_CHARS = 400
@@ -621,6 +621,8 @@ def run(cfg: dict, state: Path, names: list[str], repos: dict[str, str], today: 
     _, own_errors = yours.assess(acted, cfg, today)              # after the page-one check: reads its ten results
     _, com_errors = dotcom.assess([r for r in rows if r["decision"] == "prioritize"], cfg)
     opportunity_score.apply(rows, cfg)
+    dfs = dataforseo.enrich(rows, cfg, state, today, trend_errors=trend_meta.get("errors") or "",
+                            trends_source=trend_meta.get("source") or "")
     order = {"prioritize": 0, "watch": 1, "skip": 2}
     rows.sort(key=lambda r: (order[r["decision"]], -(r.get("per_day") or 0), -(r.get("volume") or 0)))
     if not on_request:
@@ -638,7 +640,9 @@ def run(cfg: dict, state: Path, names: list[str], repos: dict[str, str], today: 
             "competition_errors": comp_errors, "extra_errors": age_errors + market_errors + serp_errors + own_errors + com_errors,
             "trends_free": trend_meta.get("source") == "free", "trends_free_error": trend_meta.get("errors") or "",
             "volume_skipped": vol_meta.get("source") == "skipped",
-            "cost_micros": cost + c0 + c2 + c3 + c4 + c5 + c6 + c7 + c8 + backend.take_chat_cost()}
+            "dfs": dfs,
+            "cost_micros": cost + c0 + c2 + c3 + c4 + c5 + c6 + c7 + c8 + backend.take_chat_cost()
+            + int(round(float(dfs.get("spent_usd") or 0) * 1_000_000))}
 
 
 READ_KINDS = {"x", "hf", "breakout", "newsite", "revenue", "seller"}

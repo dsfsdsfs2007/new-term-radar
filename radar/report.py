@@ -742,6 +742,31 @@ def keyword_table(cfg: dict, uc: dict) -> list[str]:
     if uc.get("trends_free"):
         lines += ["", t("uc_trends_free", detail=uc.get("trends_free_error") or t("dash"))]
     lines += _opportunity_lines(uc.get("rows") or [])
+    lines += _dfs_lines(uc.get("dfs") or {})
+    return lines
+
+
+def _dfs_cells(row: dict) -> tuple[str, str]:
+    """Monthly Ads volume and keyword difficulty, or a dash when this row was not looked up."""
+    if row.get("dfs_volume") is None:
+        vol = t("dash")
+    else:
+        vol = f"{int(row.get('volume') or 0):,}"
+    kd = row.get("kd")
+    return vol, f"{int(kd)}" if isinstance(kd, (int, float)) else t("dash")
+
+
+def _dfs_lines(dfs: dict) -> list[str]:
+    """A one-line spend note. Missing credentials stay silent."""
+    if not dfs or dfs.get("off"):
+        return []
+    lines = ["", t("dfs_note", n=dfs.get("terms", 0), cached=dfs.get("cached", 0),
+                   spent=f"{float(dfs.get('spent_today') or 0):.4f}",
+                   budget=f"{float(dfs.get('budget') or 0):.2f}")]
+    if dfs.get("stopped"):
+        lines.append(t("dfs_stopped"))
+    if dfs.get("error"):
+        lines.append(t("dfs_err", why=dfs["error"]))
     return lines
 
 
@@ -757,14 +782,16 @@ def _opportunity_lines(rows: list[dict]) -> list[str]:
         return []
     order = {"do": 0, "watch": 1, "skip": 2}
     scored.sort(key=lambda r: (order.get(r["opportunity"]["tier"], 9), -r["opportunity"]["score"]))
-    lines = ["", t("opp_h"), "", t("opp_intro"), "", t("opp_cols"), "|---|---|---|---|---|---|---|---|---|"]
+    lines = ["", t("opp_h"), "", t("opp_intro"), "", t("opp_cols"),
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in scored[:15]:
         o = r["opportunity"]
         known = o.get("known") or {}
+        vol, kd = _dfs_cells(r)
         lines.append(
             f"| **{r['phrase']}** | {o['score']:.2f} | {_opp_cell(o['demand'], known.get('demand', True))} | "
             f"{o['momentum']:.2f} | {_opp_cell(o['room'], known.get('room', True))} | "
-            f"{_opp_cell(o['money'], known.get('money', True))} | {o['lifespan']:.2f} | "
+            f"{_opp_cell(o['money'], known.get('money', True))} | {o['lifespan']:.2f} | {vol} | {kd} | "
             f"{t('tier_' + o['tier'])} | {t('uc_' + r['decision'])} |")
     if any(r["opportunity"].get("partial") for r in scored):
         lines.append(t("opp_partial"))
