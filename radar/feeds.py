@@ -278,11 +278,11 @@ def feeds(cfg: dict, state: Path, today: date | None = None, weekly: bool = Fals
         except paid.Skip:
             out.setdefault("skipped_no_key", []).append(name)
             continue
-        except (OSError, ValueError, KeyError, TypeError, aisa.AisaError, goanyapi.GoAnyError) as exc:
+        except Exception as exc:  # IncompleteRead is an HTTPException, not an OSError
             if paid.is_no_key(exc):
                 out.setdefault("skipped_no_key", []).append(name)
                 continue
-            out["errors"].append(f"{name}: {str(exc)[:120]}")
+            out["errors"].append(f"{name}: {type(exc).__name__}: {exc}"[:160])
             continue
         out["cost_micros"] += cost
         out["read"][name] = len(items)

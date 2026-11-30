@@ -102,6 +102,15 @@ def test_budget_stops_the_difficulty_call(monkeypatch, tmp_path):
     assert json.loads((tmp_path / "dataforseo.json").read_text())["spend"]["2026-11-30"] == 0.09
 
 
+def test_no_shortlist_still_writes_a_zero_spend_day(monkeypatch, tmp_path):
+    _login(monkeypatch)
+    calls = _install(monkeypatch, lambda path, task: (_ for _ in ()).throw(AssertionError("no call")))
+    summary = dataforseo.enrich([_row("old library", "skip")], _cfg(), tmp_path, TODAY)
+    assert calls == [] and summary["terms"] == 0 and summary["off"] is False
+    book = json.loads((tmp_path / "dataforseo.json").read_text())
+    assert book["spend"]["2026-11-30"] == 0 and book["terms"] == {}
+
+
 def test_cache_skips_a_repeat_inside_seven_days(monkeypatch, tmp_path):
     _login(monkeypatch)
     calls = _install(monkeypatch, lambda path, task: _volume("hotel lobby") if "search_volume" in path else _kd("hotel lobby"))

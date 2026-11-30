@@ -283,10 +283,13 @@ def enrich(rows: list[dict], cfg: dict, state: Path, today: date | None = None,
     picks = [row for row in shortlisted(rows) if usable(phrase_of(row))]
     summary = {"off": False, "terms": len(picks), "cached": 0, "queried": 0, "spent_usd": 0.0,
                "spent_today": 0.0, "budget": budget, "stopped": False, "error": ""}
-    if not picks:
-        return summary
     path = state / STATE_NAME
     book = _load(path)
+    book["spend"].setdefault(today.isoformat(), 0.0)
+    if not picks:
+        _save(path, book)
+        summary["spent_today"] = _spent(book, today)
+        return summary
     by_phrase: dict[str, dict] = {}
     for row in picks:
         by_phrase.setdefault(phrase_of(row).lower(), row)

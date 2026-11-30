@@ -121,6 +121,33 @@ def test_breakout_flags_a_jump_since_yesterday_even_when_the_average_is_low():
     assert rows and rows[0]["delta"] == 600
 
 
+def test_breakout_does_not_trust_stars_per_day_on_a_one_day_repo():
+    young = _repo("spam/workspace", 700, 1)
+    assert breakout.score([young], None, NOW) == []
+    quiet = breakout.score([young], {"spam/workspace": 690}, NOW)
+    assert quiet == []
+    jumped = breakout.score([young], {"spam/workspace": 200}, NOW)
+    assert [r["repo"] for r in jumped] == ["spam/workspace"] and jumped[0]["delta"] == 500
+
+
+def test_breakout_drops_spam_keywords_and_copied_descriptions():
+    boilerplate = "Ready to use Windows desktop bundle with scripts and a launcher included"
+    repos = [_repo("a/one", 5000, 5), _repo("b/two", 5000, 5), _repo("c/mev", 5000, 5), _repo("d/real", 5000, 5)]
+    repos[0]["description"] = boilerplate
+    repos[1]["description"] = boilerplate
+    repos[2]["description"] = "solana mev bot"
+    repos[3]["description"] = "a video model with its own readme"
+    assert breakout.spam_names(repos) == {"a/one", "b/two", "c/mev"}
+    kept = breakout.score(repos, None, NOW)
+    assert [r["repo"] for r in kept] == ["d/real"]
+    cheat = _repo("x/win", 9000, 10)
+    cheat["description"] = "game cheat executor"
+    desk = _repo("x/desk", 9000, 10)
+    desk["description"] = "Standalone Windows 10/11 (x64) portable workspace"
+    assert breakout.score([cheat], None, NOW) == []
+    assert breakout.score([desk], None, NOW) == []
+
+
 def test_breakout_variants_include_handle_and_display_name():
     row = {"owner": "Niko1221", "name": "Strata"}
     assert breakout.variants(row, "Niko") == ["strata", "niko1221 strata", "niko strata"]
@@ -1494,7 +1521,7 @@ def test_history_sorts_by_rules_for_free_and_the_model_redoes_them(tmp_path, mon
 
 # --- 0.5 local: ⑨ feeds, ⑧ builders, ⑩ money, side evidence ------------------------------------
 
-from radar import feeds, money, sidelights  # noqa: E402
+from radar import feeds, money, sidelights, snap  # noqa: E402
 
 PH = ('<feed><entry><id>1</id><link rel="alternate" href="https://www.producthunt.com/products/dashrendr"/>'
       '<title>Dashrendr</title><content type="html">&lt;p&gt;Dashboards from a sentence&lt;/p&gt;</content></entry></feed>')
@@ -1526,6 +1553,25 @@ def test_feeds_take_a_snapshot_first_then_report_what_is_new(cfg, tmp_path, monk
     assert again["cost_micros"] == 1000 and not again["new"].get("trending")       # the filter word was seen yesterday
     assert feeds.TOOLISH.search("AI yearbook filter") and not feeds.TOOLISH.search("Mayor Arrested")
     assert feeds.TOOLISH.search("AI换脸特效") and not feeds.TOOLISH.search("Chair")
+
+
+def test_one_truncated_feed_does_not_drop_the_others(cfg, tmp_path, monkeypatch):
+    from http.client import IncompleteRead
+
+    cfg["feeds"]["enabled"] = ["producthunt", "hn"]
+
+    def get(url):
+        if "producthunt" in url:
+            raise IncompleteRead(b"partial")
+        return json.dumps({"hits": [{"objectID": "9", "title": "Show HN: Quarry – SQL for spreadsheets", "points": 80}]}).encode()
+
+    monkeypatch.setattr(feeds, "get", get)
+    got = feeds.feeds(cfg, tmp_path, today=date(2026, 10, 14))
+    assert any("producthunt" in line and "IncompleteRead" in line for line in got["errors"])
+    assert got["read"] == {"hn": 1}
+    assert [row["term"] for row in got["terms"]] == ["quarry"]
+    seen = snap.load(tmp_path / "feeds.json.gz")
+    assert seen["hn:9"] == "2026-10-14" and not any(key.startswith("producthunt:") for key in seen)
 
 
 def test_feeds_deduplicate_shared_links_before_applying_limit(cfg, tmp_path, monkeypatch):

@@ -419,7 +419,7 @@ python -m radar daily --skip x,hf --out report.md  # 其余全部，每天一次
 | `known_terms` | 你已经有页面的词，或者永远不想看到的词。包含它或被它包含的线索会被标出，不进入复盘 |
 | `stop_words` | 你这个领域的日常用词，追加到内置列表（内置列表是按 AI 工具领域调的） |
 | `judge` | `model`（AIsa 或你自己接口上的任意对话模型；用自己的接口时 `RADAR_LLM_MODEL` 会替换它）和 `min_score`（默认 0.5） |
-| `breakout` | `window_days`、`min_stars`、`velocity_min`（每天涨星）、`delta_min`（比昨天多的星）；可选影子查询 `young_days`/`young_min_stars`（刚出生涨得快的年轻仓库）和 `late_days`/`late_min_stars`（更早创建但最近起量的仓库）；当天首次达到爆发标准的新仓库（`is_new`）在前 15 条展示切片中优先保留 |
+| `breakout` | `window_days`、`min_stars`、`velocity_min`（每天涨星）、`delta_min`（比昨天多的星）、`min_age_days`（默认 2：未满这么多天时，星数除以年龄不算数，要有上次快照之后的涨幅才算）。带 executor、cheat、mev bot、portable workspace 这类字，或同一段简介复制到多个仓库的，会丢掉。可选影子查询 `young_days`/`young_min_stars`（刚出生涨得快的年轻仓库）和 `late_days`/`late_min_stars`（更早创建但最近起量的仓库）；当天首次达到爆发标准的新仓库（`is_new`）在前 15 条展示切片中优先保留 |
 | `new_sites` | `queries`：名称和域名的 SQL LIKE 模式（`"%ai%"`），每个是一次付费查询；`weekday`（0 = 周一） |
 | `review` | `after_days`（14）和 `per_day`（每天复盘 5 条） |
 | `usecases` | 新词表。`per_day`（每天读几个名字，0 = 关闭）、`model`、`benchmark`（用来比规模的基准词）、`min_volume`（写法至少要有的月搜索量）、`min_daily`（判为「优先」所需的日搜）、`recheck_days`（3）、`related`（设了 `GOANYAPI_API_KEY` 时是否用相关查询）、`related_geo`（`US`）、`country_trends`（规模较大的行改读该国数据）、`country_min_volume`（1000）、`country_max`（8） |

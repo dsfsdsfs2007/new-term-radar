@@ -51,7 +51,8 @@ DEFAULTS = {
     # trends=fallback asks Google Trends only after the free client failed for that term.
     "dataforseo": {"daily_budget_usd": 0.10, "location_code": 2840, "language_code": "en",
                    "cache_days": 7, "trends": "fallback"},
-    "breakout": {"window_days": 14, "min_stars": 300, "velocity_min": 200, "delta_min": 400},
+    "breakout": {"window_days": 14, "min_stars": 300, "velocity_min": 200, "delta_min": 400,
+                 "min_age_days": 2},
     "new_sites": {"queries": {"ai": "%ai%"}, "weekday": 0, "window_days": 90, "min_etv": 1000, "min_keywords": 20,
                   "words": 10},
     "review": {"after_days": 14, "per_day": 5},
