@@ -76,13 +76,19 @@ export FEISHU_WEBHOOK_URL=https://open.feishu.cn/open-apis/bot/v2/hook/...
   "early": {
     "enabled": true,
     "min_score": 0.6,
-    "weights": {"breadth": 0.30, "velocity": 0.25, "novelty": 0.20, "intent": 0.15, "name": 0.10}
+    "dev_families": ["github"],
+    "velocity_cap": {"github": 0.45},
+    "velocity_floor": {"short": 0.75, "search": 0.75, "reddit": 0.75},
+    "weights": {"breadth": 0.25, "velocity": 0.15, "novelty": 0.15, "intent": 0.35, "name": 0.10}
   },
+  "opportunity": {"do_now": 0.35, "do_now_free": 0.18, "watch": 0.15, "momentum_now": 0.7},
   "usecases": {"consumer_templates": true, "suggest": true}
 }
 ```
 
-早期分把多源交叉、速度、新鲜度、消费意图和名字分加在一起。只有达到 `min_score`（或来源足够多）的词才会继续去查搜索量和 Trends；有付费 key 时，也只有这些词会花那笔钱。
+早期分把多源交叉、速度、新鲜度、消费意图和名字分加在一起，消费意图权重最大。只有 GitHub 的词，速度先按「日均星数 / 爆发门槛」归一，再被 `velocity_cap` 封顶（默认 0.45），所以一个涨星仓库不会单靠速度过 0.6。短视频、热搜、Reddit 当天出现时速度有下限（`velocity_floor`），梗和模板更容易进表。达到 `min_score`（或来源足够多）才继续查搜索量和 Trends；有付费 key 时也只有这些词会花钱。想恢复「仓库速度记满 1」，把 `velocity_cap.github` 设成 `1`。
+
+关键词表仍保留原来的优先 / 观察 / 跳过。旁边另有机会分：`需求 × 势头 × 首页空间 × 变现 × 寿命`。有搜索量和首页数据时用实测；没有 key 时，需求用免费 Trends 的涨跌顶上（不是搜索次数），首页和变现用估计值，并在表里标 `~`。「立即做」在有搜索量时要 ≥ `do_now`（默认 0.35）且势头还高；没有搜索量时用更低的 `do_now_free`。曲线读不出是观察，已经回落是跳过。
 
 ## 为什么做这个
 

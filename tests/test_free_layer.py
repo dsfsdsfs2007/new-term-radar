@@ -3,7 +3,7 @@ import json
 from datetime import date, datetime, timedelta, timezone
 
 from radar import __main__ as cli
-from radar import aisa, consumer, early, entities, feeds, i18n, notify, review, sources, store, trends_free, usecases
+from radar import aisa, consumer, early, entities, feeds, i18n, notify, opportunity_score, report, review, sources, store, trends_free, usecases
 
 
 def _row(term, **more):
@@ -39,23 +39,37 @@ def test_early_score_gates_the_keyword_table(cfg, tmp_path):
     for row in (meme, quiet, breakout):
         row["early"] = early.score_row(row, cfg, [], None, today)
 
-    assert breakout["early"]["velocity"] == 1.0
-    assert breakout["early"]["score"] >= 0.6
+    assert breakout["early"]["velocity"] == 0.45
+    assert breakout["early"]["score"] < 0.6 and not early.qualifies(breakout, cfg)
     assert quiet["early"]["score"] < 0.6
     assert meme["early"]["breadth"] >= 0.8
 
-    # weights: 0.30*breadth + 0.25*velocity + 0.20*novelty + 0.15*intent + 0.10*name
+    short = _row("hotel lobby filter", families=["short"], examples=["one clip"])
+    short["early"] = early.score_row(short, cfg, [], None, today)
+    assert short["early"]["velocity"] == 0.75 and early.qualifies(short, cfg)
+    news = _row("boss", families=["search"], examples=["a headline"])
+    news["early"] = early.score_row(news, cfg, [], None, today)
+    assert not early.qualifies(news, cfg)
+
+    weights = cfg["early"]["weights"]
     e = meme["early"]
-    expect = 0.30 * e["breadth"] + 0.25 * e["velocity"] + 0.20 * e["novelty"] + 0.15 * e["intent"] + 0.10 * e["name"]
+    expect = (weights["breadth"] * e["breadth"] + weights["velocity"] * e["velocity"] + weights["novelty"] * e["novelty"]
+              + weights["intent"] * e["intent"] + weights["name"] * e["name"])
     assert abs(e["score"] - round(expect, 3)) < 0.02
 
-    chosen = early.select(["quiet word", "from yesterday"], [quiet, meme], cfg)
+    opened = dict(cfg)
+    opened["early"] = dict(cfg["early"], velocity_cap={"github": 1.0})
+    opened["breakout"] = dict(cfg["breakout"], velocity_min=200)
+    fast = _row("fast repo", kinds=["breakout"], stars_per_day=100)
+    assert early.score_row(fast, opened, [], None, today)["velocity"] == 0.5
+
+    chosen = early.select(["quiet word", "from yesterday"], [quiet, meme, short], cfg)
     assert chosen[0] == "hotel lobby"
-    assert "quiet word" not in chosen and "from yesterday" in chosen
+    assert "quiet word" not in chosen and "hotel lobby filter" in chosen and "from yesterday" in chosen
 
     conn = store.connect(tmp_path)
     scored = early.apply(cfg, tmp_path, [breakout], conn, today)
-    assert scored["enabled"] and scored["rows"][0]["early"]["velocity"] == 1.0
+    assert scored["enabled"] and scored["rows"][0]["early"]["velocity"] == 0.45
 
 
 def test_toolish_off_keeps_a_meme(cfg, tmp_path, monkeypatch):
@@ -213,6 +227,37 @@ def test_daily_runs_in_chinese_with_no_paid_keys(tmp_path, monkeypatch):
     text = out.read_text()
     assert "## 新词雷达" in text and "已跳过的付费源" in text
     assert out.with_suffix(".json").exists()
+
+
+def test_opportunity_uses_the_product_and_free_stand_ins(cfg):
+    rising = {"phrase": "hotel lobby template", "kind": "name", "entity_type": "template", "now": "rising", "rose": True}
+    free = opportunity_score.score(rising, cfg)
+    assert free["partial"] and free["tier"] == "do" and free["score"] >= cfg["opportunity"]["do_now_free"]
+    assert abs(free["demand"] * free["momentum"] * free["room"] * free["money"] * free["lifespan"] - free["score"]) < 0.02
+
+    project = {"phrase": "strata", "kind": "name", "entity_type": "project", "now": "rising", "rose": True}
+    assert opportunity_score.score(project, cfg)["tier"] == "watch"
+
+    paid = {"phrase": "ai image detector", "kind": "generic", "now": "rising", "rose": True, "per_day": 3000,
+            "competition": {"verdict": "open", "ads": True, "kinds": ["tool"], "kgr": 0.1, "features": []}}
+    got = opportunity_score.score(paid, cfg)
+    assert got["tier"] == "do" and not got["partial"] and got["demand"] == 1.0
+    assert got["room"] == 1.0    # open, and kgr < 0.25 would exceed 1, then the cap holds it
+
+    small = {"phrase": "rare tool", "kind": "generic", "now": "rising", "per_day": 10,
+             "competition": {"verdict": "open", "kinds": []}}
+    assert opportunity_score.score(small, cfg)["tier"] == "skip"
+
+    fading = {"phrase": "old meme", "kind": "name", "entity_type": "meme", "now": "fading", "rose": True, "per_day": 3000,
+              "competition": {"verdict": "open", "ads": True, "kinds": ["tool"]}}
+    assert opportunity_score.score(fading, cfg)["tier"] == "skip"
+    unread = {"phrase": "unread", "kind": "name", "no_data": True}
+    assert opportunity_score.score(unread, cfg)["tier"] == "watch"
+
+    i18n.set_lang("zh")
+    text = "\n".join(report._opportunity_lines([
+        {"phrase": rising["phrase"], "decision": "watch", "opportunity": free}]))
+    assert "立即做" in text and "观察" in text and "~" in text
 
 
 def test_trends_widget_timeline_parses_and_a_failure_does_not_raise():

@@ -1,13 +1,16 @@
 """Early score: a free funnel in front of paid lookups.
 
-EarlyScore = 0.30·Breadth + 0.25·Velocity + 0.20·Novelty + 0.15·Intent + 0.10·NameScore
+EarlyScore = 0.25·Breadth + 0.15·Velocity + 0.15·Novelty + 0.35·Intent + 0.10·NameScore
 
 Breadth counts source families seen on the lead (short video, X, Reddit, GitHub,
 charts, sitemap, new domain, search). Velocity is today's count against the previous
-14 days, with a GitHub breakout counting as 1. Novelty is 1 for a term the database
-has not kept, and falls off over 60 days. Intent is a small model when one is
-configured, otherwise a keyword heuristic. NameScore is the judge's score, or 0.5
-when the judge did not run.
+14 days. A GitHub-only lead is scaled by stars per day over the breakout bar, then
+capped (velocity_cap, default 0.45) so a repo cannot clear min_score on velocity
+alone. A short-video, trending or Reddit lead with little history takes a floor
+(velocity_floor) because being on today's list is the speed. Novelty is 1 for a
+term the database has not kept, and falls off over 60 days. Intent is a small model
+when one is configured, otherwise a keyword heuristic, and it is the heaviest weight.
+NameScore is the judge's score, or 0.5 when the judge did not run.
 
 Only terms at or above min_score, or with breadth at or above breadth_pass, are
 returned for the keyword table (the paid lookups, when a key exists). A term from
@@ -23,7 +26,7 @@ from pathlib import Path
 
 from . import snap
 
-WEIGHTS = {"breadth": 0.30, "velocity": 0.25, "novelty": 0.20, "intent": 0.15, "name": 0.10}
+WEIGHTS = {"breadth": 0.25, "velocity": 0.15, "novelty": 0.15, "intent": 0.35, "name": 0.10}
 BREADTH = {0: 0.0, 1: 0.2, 2: 0.5, 3: 0.8}
 KIND_FAMILY = {
     "x": "x", "hf": "github", "breakout": "github", "sitemap": "sitemap", "newsite": "domain",
@@ -56,12 +59,33 @@ def breadth_score(n: int) -> float:
     return BREADTH.get(n, 0.0)
 
 
-def velocity_score(today_count: int, history: list[int], github: bool) -> float:
-    """min(z/5, 1) against the previous days. A breakout already cleared the star bar, so it is 1."""
-    if github:
-        return 1.0
+def velocity_score(row: dict, history: list[int], cfg: dict) -> float:
+    """Speed on this lead's own scale, then a per-family cap.
+
+    Consumer lists (short video, trending, Reddit) with fewer than three history days
+    take velocity_floor: showing up today is the speed. A lead that is only from a
+    dev family (GitHub) is stars-per-day / the breakout bar, and then velocity_cap.
+    """
+    block = cfg.get("early") or {}
+    families = families_of(row)
+    dev = set(block.get("dev_families") or ["github"])
+    caps = {k: float(v) for k, v in (block.get("velocity_cap") or {"github": 0.45}).items()}
+    floors = {k: float(v) for k, v in (block.get("velocity_floor") or {"short": 0.75, "search": 0.75, "reddit": 0.75}).items()}
+    only_dev = bool(families) and all(f in dev for f in families)
+    today_count = max(1, len(row.get("examples") or []) or 1)
+    if only_dev:
+        stars = row.get("stars_per_day")
+        if stars is None:
+            raw = 1.0
+        else:
+            bar = float((cfg.get("breakout") or {}).get("velocity_min") or 200) or 200.0
+            raw = max(0.0, min(float(stars) / bar, 1.0))
+        cap = min((caps[f] for f in families if f in caps), default=min(caps.values(), default=0.45))
+        return max(0.0, min(raw, cap))
     if len(history) < 3:
-        return 0.35 if today_count <= 1 else min(1.0, 0.35 + 0.15 * (today_count - 1))
+        base = 0.35 if today_count <= 1 else min(1.0, 0.35 + 0.15 * (today_count - 1))
+        floor = max((floors[f] for f in families if f in floors), default=0.0)
+        return max(base, floor)
     mean = statistics.mean(history)
     std = statistics.pstdev(history) or 1.0
     z = (today_count - mean) / std
@@ -163,7 +187,7 @@ def score_row(row: dict, cfg: dict, history: list[int], first: date | None, toda
     weights = _weights(cfg)
     families = families_of(row)
     breadth = breadth_score(len(families))
-    velocity = velocity_score(max(1, len(row.get("examples") or []) or 1), history, "breakout" in (row.get("kinds") or []))
+    velocity = velocity_score(row, history, cfg)
     novelty = novelty_score(first, today)
     intent_value = intent_heuristic(row) if intent is None else intent
     name = row.get("named")

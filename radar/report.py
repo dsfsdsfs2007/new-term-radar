@@ -29,6 +29,8 @@ def leads(cfg: dict, blocks: dict[str, dict]) -> tuple[list[dict], dict]:
             row["variants"] += [v for v in r.get("variants", []) if v not in row["variants"]]
             if r.get("repo"):
                 row["repo"] = r["repo"]
+            if r.get("stars_per_day"):
+                row["stars_per_day"] = max(int(row.get("stars_per_day") or 0), int(r["stars_per_day"]))
             if r.get("about"):
                 row["about"] = r["about"]
     rows = entities.merge(list(out.values()), cfg)
@@ -735,6 +737,34 @@ def keyword_table(cfg: dict, uc: dict) -> list[str]:
         lines += ["", t("uc_volume_off")]
     if uc.get("trends_free"):
         lines += ["", t("uc_trends_free", detail=uc.get("trends_free_error") or t("dash"))]
+    lines += _opportunity_lines(uc.get("rows") or [])
+    return lines
+
+
+def _opp_cell(value: float, known: bool) -> str:
+    text = f"{value:.2f}"
+    return text if known else text + "~"
+
+
+def _opportunity_lines(rows: list[dict]) -> list[str]:
+    """The product score beside the rule decision. Estimated factors carry a tilde."""
+    scored = [r for r in rows if r.get("opportunity")]
+    if not scored:
+        return []
+    order = {"do": 0, "watch": 1, "skip": 2}
+    scored.sort(key=lambda r: (order.get(r["opportunity"]["tier"], 9), -r["opportunity"]["score"]))
+    lines = ["", t("opp_h"), "", t("opp_intro"), "", t("opp_cols"), "|---|---|---|---|---|---|---|---|---|"]
+    for r in scored[:15]:
+        o = r["opportunity"]
+        known = o.get("known") or {}
+        lines.append(
+            f"| **{r['phrase']}** | {o['score']:.2f} | {_opp_cell(o['demand'], known.get('demand', True))} | "
+            f"{o['momentum']:.2f} | {_opp_cell(o['room'], known.get('room', True))} | "
+            f"{_opp_cell(o['money'], known.get('money', True))} | {o['lifespan']:.2f} | "
+            f"{t('tier_' + o['tier'])} | {t('uc_' + r['decision'])} |")
+    if any(r["opportunity"].get("partial") for r in scored):
+        lines.append(t("opp_partial"))
+    lines.append(t("opp_rules"))
     return lines
 
 

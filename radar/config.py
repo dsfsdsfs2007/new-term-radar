@@ -29,9 +29,22 @@ DEFAULTS = {
     # model (RADAR_LLM_* or AIsa) before keeping a merge, and to attach an English search phrase.
     "entities": {"enabled": True, "llm_confirm": False},
     # Free funnel. Only terms at min_score, or with breadth_pass, are sent to the keyword table.
+    # Intent outweighs velocity, and a GitHub-only lead cannot use a velocity of 1.
+    # velocity_floor is the credit a consumer list gets on the day it appears.
     "early": {"enabled": True, "min_score": 0.6, "breadth_pass": 0.8, "push_score": 0.8,
               "push_families": ["short"], "per_day": 5, "llm_intent": True,
-              "weights": {"breadth": 0.30, "velocity": 0.25, "novelty": 0.20, "intent": 0.15, "name": 0.10}},
+              "dev_families": ["github"],
+              "velocity_cap": {"github": 0.45},
+              "velocity_floor": {"short": 0.75, "search": 0.75, "reddit": 0.75},
+              "weights": {"breadth": 0.25, "velocity": 0.15, "novelty": 0.15, "intent": 0.35, "name": 0.10}},
+    # Demand × momentum × SERP room × monetization × lifespan. The rule decision stays on the row.
+    "opportunity": {"enabled": True, "do_now": 0.35, "do_now_free": 0.18, "watch": 0.15, "momentum_now": 0.7,
+                    "demand_anchor": 3000,
+                    "lifespan": {"template": 0.6, "meme": 0.6, "product": 0.8, "project": 0.8, "generic": 1.0, "unknown": 0.8},
+                    "momentum": {"rising": 1.0, "holding": 0.7, "fading": 0.2, "flat": 0.4, "unknown": 0.4},
+                    "room": {"open": 1.0, "mixed": 0.6, "crowded": 0.2, "beatable": 1.0, "contested": 0.6, "platform-held": 0.2},
+                    "stand_in": {"demand_rose": 0.85, "demand_flat": 0.45, "demand_unknown": 0.55, "room": 0.75,
+                                 "money_consumer": 0.55, "money_dev": 0.25}},
     "breakout": {"window_days": 14, "min_stars": 300, "velocity_min": 200, "delta_min": 400},
     "new_sites": {"queries": {"ai": "%ai%"}, "weekday": 0, "window_days": 90, "min_etv": 1000, "min_keywords": 20,
                   "words": 10},

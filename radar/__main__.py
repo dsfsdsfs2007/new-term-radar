@@ -135,7 +135,8 @@ def cmd_daily(args, cfg: dict, state: Path) -> int:
         extra["early"]["per_day"] = cfg["early"].get("per_day", cfg["usecases"]["per_day"])
     repos = {r["term"]: r["repo"] for r in lead if r.get("repo")}
     about = {r["term"]: r["about"] for r in lead if r.get("about")}      # a paying product's own description
-    extra["usecases"] = run(lambda: usecases.run(cfg, state, list(dict.fromkeys(names)), repos, texts=about),
+    types = {r["term"]: r.get("entity_type") or "" for r in lead}
+    extra["usecases"] = run(lambda: usecases.run(cfg, state, list(dict.fromkeys(names)), repos, texts=about, types=types),
                             "usecases" in args.skip or not cfg["usecases"]["per_day"])
     run(lambda: store.record(conn, report.usecase_leads(extra["usecases"])))
     # Side evidence spends its whois lookups on the names people search most, by the table's own estimate.
@@ -152,9 +153,12 @@ def cmd_daily(args, cfg: dict, state: Path) -> int:
     text = report.daily(cfg, lead, blocks, found, rev, summ, extra)
     alerts = early.strong(lead, cfg) if cfg.get("early", {}).get("enabled", True) else []
     for row in (extra.get("usecases") or {}).get("rows") or []:
-        if row.get("decision") == "prioritize" and row.get("phrase") not in {a["term"] for a in alerts}:
-            alerts.append({"term": row["phrase"], "score": None, "families": [], "suggestions": early.suggestions(row["phrase"]),
-                           "why": "prioritize"})
+        if row.get("phrase") in {a["term"] for a in alerts}:
+            continue
+        opp = row.get("opportunity") or {}
+        if opp.get("tier") == "do" or row.get("decision") == "prioritize":
+            alerts.append({"term": row["phrase"], "score": opp.get("score"), "families": [], "suggestions": early.suggestions(row["phrase"]),
+                           "why": "do" if opp.get("tier") == "do" else "prioritize"})
     if args.out:
         Path(args.out).with_suffix(".json").write_text(json.dumps(
             {"leads": lead, **blocks, "gsc": found, "review": rev, "summary": summ, "keywords": extra["usecases"]}, ensure_ascii=False, indent=1, default=str))
