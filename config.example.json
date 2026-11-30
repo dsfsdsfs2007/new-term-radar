@@ -7,7 +7,8 @@
              "AIatMeta", "MistralAI", "huggingface", "cursor_ai",
              "Kling_ai", "runwayml", "pika_labs", "LumaLabsAI", "Hailuo_AI", "higgsfield_ai", "ViduAI_official", "Alibaba_Wan", "dreamina_ai", 
              "midjourney", "krea_ai"],
-    "bloggers": ["dotey", "op7418", "_akhaliq", "TeksEdge", "simonw", "swyx", "karpathy", "rowancheung"]
+    "bloggers": ["dotey", "op7418", "_akhaliq", "TeksEdge", "simonw", "swyx", "karpathy", "rowancheung"],
+    "consumer": ["usesummrs", "noiz_ai", "icreatelife", "GlitterPixely", "PrometheanAIX", "YourAlphaMom"]
   },
 
   "sitemaps": {

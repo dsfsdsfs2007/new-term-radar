@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **X from a local file.** With no Glasser or AIsa key, signal ① reads JSONL at `state/x_posts.jsonl` (`RADAR_X_POSTS_FILE` or `x_posts_file` overrides it): `id`, `handle`, `text`, `created_at`, `like_count`, `url`. The existing 60-day vocabulary and the 30-hour window still decide what is new. A missing or empty file is a skip. `x_accounts.consumer` is a third watchlist group; those mentions count as consumer intent. `python -m radar x-accounts` prints the handles.
 - **A full day with no paid keys.** X, DataForSEO volume and Trends, GoAnyAPI, TikHub, new-site lookups and TrustMRR skip cleanly when their keys are absent. The report names what was skipped.
 - **Free Google Trends.** With no Glasser or AIsa key, the keyword table and the 14-day review read Trends through pytrends when it is installed, otherwise through trends.google.com. The last two unsettled days are dropped. A rate limit or a failure stops further free calls and is written into the report.
 - **Consumer signals.** `feeds.toolish` is `strict` (the old list), `loose`, or `off`. YouTube Shorts (optional `YOUTUBE_API_KEY`, `videoDuration=short`), Google Trending Now, Reddit hot posts and crt.sh new-domain names each fail on their own.

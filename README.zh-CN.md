@@ -34,7 +34,7 @@
 
 ## 免费快速开始
 
-不配置任何付费 key 也能跑完一天。X 时间线、DataForSEO 的搜索量和 Trends、GoAnyAPI、TikHub、新站查询会自己跳过，报告里写明跳过了哪些。剩下的是公开页面：Hugging Face、GitHub、站点地图、Product Hunt、Show HN、OpenRouter、App Store、awesome 列表，以及这层免费信号：
+不配置任何付费 key 也能跑完一天。DataForSEO 的搜索量和 Trends、GoAnyAPI、TikHub、新站查询会自己跳过，报告里写明跳过了哪些。X 没有付费 key 时改读本地帖子文件（见下面）。剩下的是公开页面：Hugging Face、GitHub、站点地图、Product Hunt、Show HN、OpenRouter、App Store、awesome 列表，以及这层免费信号：
 
 - Google Trends 的非官方读法（装了 [pytrends](https://pypi.org/project/pytrends/) 就用它，否则直接请求 trends.google.com）。最后两天的数据不算数。被限流或打不开就停，不拖垮整次运行。
 - YouTube Shorts 近似（官方 Data API，`videoDuration=short`，需要免费的 `YOUTUBE_API_KEY`；没有 key 就跳过）
@@ -57,6 +57,28 @@ export RADAR_LLM_API_KEY=
 ```
 
 不设这三项、也没有 AIsa key 时，判断会跳过，报告照样写出来。
+
+### 免费的 X：本地帖子文件
+
+付费的 X 接口（Glasser / AIsa）照旧优先。没有 key 时，如果帖子文件存在，就用它跑原来的 X 逻辑：名字要在关注账号过去 60 天的用词里没出现过；两个账号都提到，或者一个账号且赞数 ≥ 100 并且看起来确实是名字。文件里只认最近 30 小时的帖子（和原来的回看窗口一样）。第一次运行只建词表，不报名字。
+
+默认路径是 `state/x_posts.jsonl`（`--state` 那个目录）。换路径用环境变量 `RADAR_X_POSTS_FILE`，或配置里的 `x_posts_file`。文件不存在、是空的、或没有窗口内的帖子，X 这一路跳过，报告里写明路径。
+
+JSONL，一行一条：
+
+```json
+{"id":"123","handle":"usesummrs","text":"Hotel Lobby AI is everywhere","created_at":"2026-11-30T08:00:00Z","like_count":120,"url":"https://x.com/usesummrs/status/123"}
+```
+
+`id` 相同的行只留最后一行。`handle` 必须在关注列表里（大小写不敏感，可以带 `@`）。`created_at` 用 UTC 的 ISO 8601。坏行会丢掉，不会让整次运行失败。
+
+关注列表在 `config.json` 的 `x_accounts`：`labs`、`bloggers`，以及 `consumer`（usesummrs、noiz_ai、icreatelife、GlitterPixely、PrometheanAIX、YourAlphaMom）。`consumer` 里的账号提到的名字，早期分按消费意图算。打印全部账号给抓取程序：
+
+```bash
+python -m radar x-accounts
+```
+
+一行一个 handle。
 
 强信号可以推到 Telegram 或飞书。两个都没配就什么都不发。
 
@@ -350,7 +372,7 @@ python -m radar daily --skip x,hf --out report.md  # 其余全部，每天一次
 | 字段 | 含义 |
 |---|---|
 | `lang` | `"en"` 或 `"zh"`：报告的语言 |
-| `x_accounts` | `labs` 和 `bloggers`：要读的 X 账号。实验室最先说出名字；博主选你这个领域里新词靠谁传开 |
+| `x_accounts` | `labs`、`bloggers`、`consumer`：要读的 X 账号。实验室最先说出名字；博主选你这个领域里新词靠谁传开；`consumer` 是面向普通用户的账号，提到的名字按消费意图打分。`python -m radar x-accounts` 把它们逐行打出来 |
 | `sitemaps` | 想看哪些站新增了什么页面。`index` 是一个 sitemap；如果它是 sitemap 索引，用 `shards`（正则）挑要读的子 sitemap。`pause` 是对这个站两次请求之间的秒数。`strip_locale` 去掉 `/en/`、`/zh-CN/` 这类前缀，同一条目的多语言版本只算一次 |
 | `topics` | 名称和正则：每个主题单独一节，列出匹配的线索、仓库和查询 |
 | `known_terms` | 你已经有页面的词，或者永远不想看到的词。包含它或被它包含的线索会被标出，不进入复盘 |

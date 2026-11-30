@@ -19,7 +19,9 @@ DEFAULT = Path("config.json")
 
 DEFAULTS = {
     "lang": "en",
-    "x_accounts": {"labs": [], "bloggers": []},
+    "x_accounts": {"labs": [], "bloggers": [], "consumer": []},
+    # Empty: read state/x_posts.jsonl. RADAR_X_POSTS_FILE overrides this.
+    "x_posts_file": "",
     "sitemaps": {},
     "topics": {},
     "known_terms": [],

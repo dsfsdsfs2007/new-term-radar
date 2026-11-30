@@ -10,6 +10,7 @@ hf_new   models that entered Hugging Face's trending top HF_TOP since the last r
 from __future__ import annotations
 
 import json
+import os
 import re
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
@@ -29,8 +30,92 @@ TOP = 25
 
 
 def accounts(cfg: dict) -> list[str]:
+    """Watchlist handles, in order: labs, bloggers, then the consumer group."""
     x = cfg["x_accounts"]
-    return list(dict.fromkeys(x.get("labs", []) + x.get("bloggers", [])))
+    return list(dict.fromkeys(x.get("labs", []) + x.get("bloggers", []) + x.get("consumer", [])))
+
+
+def posts_file(cfg: dict, state: Path) -> Path:
+    """Where a free X dump is read from. `RADAR_X_POSTS_FILE` wins, then config `x_posts_file`,
+    otherwise `state/x_posts.jsonl`."""
+    env = os.environ.get("RADAR_X_POSTS_FILE", "").strip()
+    if env:
+        return Path(env)
+    configured = str(cfg.get("x_posts_file") or "").strip()
+    if configured:
+        path = Path(configured)
+        return path if path.is_absolute() else Path(cfg.get("_dir") or state) / path
+    return state / "x_posts.jsonl"
+
+
+def _created(value: str) -> datetime | None:
+    text = (value or "").strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        when = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return when.astimezone(timezone.utc)
+
+
+def read_posts(path: Path, handles: list[str], now: datetime) -> tuple[list[dict], dict]:
+    """Posts from a JSONL dump, in the shape novel_names already reads.
+
+    One JSON object per line: id, handle, text, created_at (ISO 8601, UTC), like_count, url.
+    The same id keeps the last line. Posts older than LOOKBACK_HOURS, unknown handles, and
+    broken lines are dropped. The second value counts what was skipped.
+    """
+    canon = {h.lower().lstrip("@"): h for h in handles}
+    since = now - timedelta(hours=LOOKBACK_HOURS)
+    by_id: dict[str, dict] = {}
+    meta = {"lines": 0, "bad": 0, "stale": 0, "off_list": 0}
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        if not raw.strip():
+            continue
+        meta["lines"] += 1
+        try:
+            item = json.loads(raw)
+        except ValueError:
+            meta["bad"] += 1
+            continue
+        if not isinstance(item, dict):
+            meta["bad"] += 1
+            continue
+        handle = str(item.get("handle") or "").strip().lstrip("@")
+        text = item.get("text")
+        post_id = str(item.get("id") or "").strip()
+        when = _created(str(item.get("created_at") or ""))
+        if not handle or not post_id or not isinstance(text, str) or when is None:
+            meta["bad"] += 1
+            continue
+        account = canon.get(handle.lower())
+        if account is None:
+            meta["off_list"] += 1
+            continue
+        if when < since:
+            meta["stale"] += 1
+            continue
+        try:
+            likes = int(item.get("like_count") or 0)
+        except (TypeError, ValueError):
+            likes = 0
+        by_id[post_id] = {"account": account, "text": text, "likes": likes,
+                          "url": str(item.get("url") or ""), "created": when}
+    return list(by_id.values()), meta
+
+
+def mark_consumer(rows: list[dict], handles: list[str]) -> None:
+    """A mention from the consumer group is a consumer-intent signal for the early score."""
+    wanted = {h.lower().lstrip("@") for h in handles}
+    if not wanted:
+        return
+    for row in rows:
+        who = [str(s).lower().lstrip("@") for s in (row.get("sources") or [])]
+        if any(s in wanted for s in who):
+            row["family"] = "consumer"
 
 
 def _posted(post: dict) -> datetime | None:
@@ -82,6 +167,44 @@ def novel_names(posts: list[dict], vocab: dict[str, str], now: datetime) -> list
     return _drop_nested(kept)[:TOP]
 
 
+def _keep(cfg: dict, state: Path, handles: list[str], posts: list[dict], cost: int, **extra) -> dict:
+    """The shared tail of x_new: vocabulary, then names that are new inside it."""
+    path = state / "x_vocab.json.gz"
+    vocab: dict[str, str] | None = snap.load(path)
+    first_run = vocab is None
+    now = datetime.now(timezone.utc)
+    rows = [] if first_run else novel_names(posts, vocab, now)
+    mark_consumer(rows, (cfg.get("x_accounts") or {}).get("consumer") or [])
+    # Every name in every fetched post joins the vocabulary, old posts included, so
+    # tomorrow only what is new tomorrow is reported.
+    vocab = vocab or {}
+    today, cutoff = date.today().isoformat(), (date.today() - timedelta(days=VOCAB_DAYS)).isoformat()
+    for p in posts:
+        if p.get("created") is None:
+            continue
+        for term in names(p["text"]):
+            vocab[term] = today
+    if posts:   # a failed fetch keeps yesterday's vocabulary
+        snap.save(path, {term: d for term, d in vocab.items() if d >= cutoff})
+    answered = extra.pop("answered", len({p["account"] for p in posts}))
+    return {"accounts": len(handles), "answered": answered, "posts": len(posts), "cost_micros": cost,
+            "first_run": first_run, "terms": rows, **extra}
+
+
+def _from_file(cfg: dict, state: Path, handles: list[str]) -> dict:
+    """The free X path. A missing or empty file is a skip, with a note for the report."""
+    path = posts_file(cfg, state)
+    base = {"skipped": True, "no_key": True, "accounts": len(handles), "terms": [], "file": str(path),
+            "hours": LOOKBACK_HOURS}
+    if not path.is_file():
+        return {**base, "file_note": "missing"}
+    posts, meta = read_posts(path, handles, datetime.now(timezone.utc))
+    if not posts:
+        return {**base, "file_note": "empty", **meta}
+    kept = _keep(cfg, state, handles, posts, 0, source="file", file=str(path), **meta)
+    return kept
+
+
 def x_new(cfg: dict, state: Path) -> dict:
     handles = accounts(cfg)
     if not handles:
@@ -91,28 +214,14 @@ def x_new(cfg: dict, state: Path) -> dict:
                                     for h in handles])
     except aisa.AisaError as exc:
         if paid.is_no_key(exc):
-            return {"skipped": True, "no_key": True, "accounts": len(handles), "terms": []}
+            return _from_file(cfg, state, handles)
         raise
     posts = []
     for h in handles:
         for tw in ((data.get(h) or {}).get("data") or {}).get("tweets") or []:
             posts.append({"account": h, "text": tw.get("text") or "", "likes": int(tw.get("likeCount") or 0),
                           "url": tw.get("url", ""), "created": _posted(tw)})
-    path = state / "x_vocab.json.gz"
-    vocab: dict[str, str] | None = snap.load(path)
-    first_run = vocab is None
-    rows = [] if first_run else novel_names(posts, vocab, datetime.now(timezone.utc))
-    # Every name in every fetched post joins the vocabulary, old posts included, so
-    # tomorrow only what is new tomorrow is reported.
-    vocab = vocab or {}
-    today, cutoff = date.today().isoformat(), (date.today() - timedelta(days=VOCAB_DAYS)).isoformat()
-    for p in posts:
-        for term in names(p["text"]):
-            vocab[term] = today
-    if posts:   # a failed fetch keeps yesterday's vocabulary
-        snap.save(path, {term: d for term, d in vocab.items() if d >= cutoff})
-    return {"accounts": len(handles), "answered": len(data), "posts": len(posts), "cost_micros": cost,
-            "first_run": first_run, "terms": rows}
+    return _keep(cfg, state, handles, posts, cost, answered=len(data))
 
 
 _HF_NOISE = re.compile(r"[-_.](gguf|ggml|awq|gptq|fp8|fp16|bf16|int[48]|mlx|exl2|onnx|uncensored|abliterated|"

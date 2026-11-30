@@ -105,7 +105,7 @@ def novelty_score(first_seen: date | None, today: date) -> float:
 
 def intent_heuristic(row: dict) -> float:
     families = set(families_of(row))
-    if "short" in families:
+    if "short" in families or "consumer" in families:
         return 0.75
     if _CONSUMER.search(str(row.get("term") or "")):
         return 0.7

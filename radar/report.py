@@ -389,8 +389,12 @@ def _status_lines(b: dict[str, dict], extra: dict[str, dict]) -> list[str]:
     lines = ["", t("status_h"), ""]
     if not x.get("skipped"):
         ok = "" if x.get("error") else t("st_x_ok", answered=x["answered"], accounts=x["accounts"], posts=x["posts"]) + \
+            (t("st_x_from_file") if x.get("source") == "file" else "") + \
             (t("st_x_first") if x.get("first_run") else "")
         lines.append(t("st_x", state=_state(x, ok)))
+    elif x.get("file_note"):
+        key = "st_x_nofile" if x["file_note"] == "missing" else "st_x_empty"
+        lines.append(t("st_x", state=t(key, path=x.get("file") or "", hours=x.get("hours") or 30)))
     if not hf.get("skipped"):
         ok = "" if hf.get("error") else t("st_hf_ok", models=hf["models"], spaces=hf.get("spaces", 0)) + (t("st_first") if hf.get("first_run") else "")
         lines.append(t("st_hf", state=_state(hf, ok)))

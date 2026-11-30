@@ -3,7 +3,7 @@ import json
 from datetime import date, datetime, timedelta, timezone
 
 from radar import __main__ as cli
-from radar import aisa, consumer, early, entities, feeds, i18n, notify, opportunity_score, report, review, sources, store, trends_free, usecases
+from radar import aisa, consumer, early, entities, feeds, i18n, notify, opportunity_score, report, review, snap, sources, store, trends_free, usecases
 
 
 def _row(term, **more):
@@ -94,6 +94,66 @@ def test_x_without_a_key_is_a_skip(tmp_path, monkeypatch):
     monkeypatch.setattr(sources.backend, "call_all", _no_key)
     out = sources.x_new({"x_accounts": {"labs": ["openai"], "bloggers": []}}, tmp_path)
     assert out["no_key"] is True and out["terms"] == [] and out["skipped"] is True
+    assert out["file_note"] == "missing" and out["file"].endswith("x_posts.jsonl")
+
+
+def _xline(post_id, handle, text, likes=0, hours_ago=1):
+    when = (datetime.now(timezone.utc) - timedelta(hours=hours_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return json.dumps({"id": post_id, "handle": handle, "text": text, "created_at": when,
+                       "like_count": likes, "url": f"https://x.com/{handle}/status/{post_id}"})
+
+
+def test_x_file_feeds_the_existing_name_rules(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(sources.backend, "call_all", _no_key)
+    cfg = {"x_accounts": {"labs": ["OpenAI"], "bloggers": ["dotey"], "consumer": ["usesummrs"]}}
+    path = tmp_path / "x_posts.jsonl"
+    # duplicate id keeps the later text; a stale line, an off-list handle and a broken line are dropped
+    path.write_text("\n".join([
+        _xline("1", "OpenAI", "ignore this draft"),
+        _xline("1", "@OpenAI", "Strata is fast"),
+        _xline("2", "usesummrs", "Tried Strata today", likes=4),
+        _xline("old", "dotey", "Strata last week", hours_ago=48),
+        _xline("3", "someone_else", "Strata elsewhere"),
+        "{not json",
+        "",
+    ]) + "\n")
+    first = sources.x_new(cfg, tmp_path)
+    assert first["source"] == "file" and first["first_run"] and first["terms"] == [] and first["posts"] == 2
+    assert first["bad"] == 1 and first["stale"] == 1 and first["off_list"] == 1
+    path.write_text(_xline("9", "usesummrs", "Qwen3.9 is the one", likes=150) + "\n")
+    second = sources.x_new(cfg, tmp_path)
+    assert [row["term"] for row in second["terms"]] == ["qwen3.9"]
+    assert second["terms"][0]["family"] == "consumer" and second["terms"][0]["likes"] == 150
+
+    empty = tmp_path / "empty.jsonl"
+    empty.write_text("\n")
+    monkeypatch.setenv("RADAR_X_POSTS_FILE", str(empty))
+    skipped = sources.x_new(cfg, tmp_path / "other")
+    assert skipped["file_note"] == "empty" and skipped["terms"] == []
+
+    row = {"term": "hotel lobby", "kinds": ["x"], "families": ["consumer"], "examples": ["@usesummrs: hi"], "named": 0.5}
+    assert early.score_row(row, {"early": {}}, [], None, date(2026, 11, 30))["intent"] == 0.75
+
+    listed = tmp_path / "watch.json"
+    listed.write_text(json.dumps(cfg))
+    assert cli.main(["x-accounts", "--config", str(listed), "--state", str(tmp_path / "s")]) == 0
+    assert capsys.readouterr().out.splitlines() == ["OpenAI", "dotey", "usesummrs"]
+
+
+def test_paid_x_is_used_when_the_call_succeeds(tmp_path, monkeypatch):
+    stamp = datetime.now(timezone.utc).strftime("%a %b %d %H:%M:%S +0000 %Y")
+
+    def paid(calls):
+        return {call["arguments"]["userName"]: {"data": {"tweets": [
+            {"text": "Qwen3.9 is out", "likeCount": 5, "createdAt": stamp, "url": "https://x.com/p/1"}]}}
+            for call in calls}, 9
+
+    monkeypatch.setattr(sources.backend, "call_all", paid)
+    (tmp_path / "x_posts.jsonl").write_text(_xline("1", "OpenAI", "Strata is fast") + "\n" + _xline("2", "dotey", "Tried Strata today") + "\n")
+    out = sources.x_new({"x_accounts": {"labs": ["OpenAI"], "bloggers": ["dotey"], "consumer": []}}, tmp_path)
+    assert out.get("source") != "file" and out["cost_micros"] == 9
+    vocab = snap.load(tmp_path / "x_vocab.json.gz")
+    assert "qwen3.9" in vocab and "strata" not in vocab
 
 
 def _days(start, end, value):

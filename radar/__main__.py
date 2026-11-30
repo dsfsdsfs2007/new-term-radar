@@ -2,9 +2,10 @@
 
   python -m radar daily    [--config config.json] [--state state] [--out report.md] [--skip x,hf,...] [--new-sites] [--mail]
   python -m radar sources  [--config config.json] [--state state] [--out sources.md] [--mail]
+  python -m radar x-accounts [--config config.json]   watchlist handles, one per line
 
 Signals:
-  ① x         names the accounts you follow said for the first time (AIsa)
+  ① x         names the accounts you follow said for the first time (Glasser or AIsa, or a local posts file)
   ① hf        models new to Hugging Face's trending top 50
   ② breakout  one new GitHub repo taking off on its own
   ③ sitemaps  pages other sites added since the last run
@@ -274,7 +275,7 @@ def main(argv: list[str] | None = None) -> int:
         return serve_mcp()
     prog = "python -m radar" if __package__ == "radar" else "new-term-radar"  # installed, the package has another name
     p = argparse.ArgumentParser(prog=prog, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["daily", "sources", "keywords", "leads", "pains", "history"])
+    p.add_argument("command", choices=["daily", "sources", "keywords", "leads", "pains", "history", "x-accounts"])
     p.add_argument("names", nargs="*", help="for `keywords`: the names to read; for `history`: pull, read, sort or report")
     p.add_argument("--repo", action="append", default=[], metavar="NAME=OWNER/REPO", help="for `keywords`: a name's GitHub repository")
     p.add_argument("--days", type=int, default=7, help="for `leads`: how far back")
@@ -312,6 +313,10 @@ def main(argv: list[str] | None = None) -> int:
     if "judge" in args.skip:
         cfg["judge"]["model"] = ""
     state.mkdir(parents=True, exist_ok=True)
+    if args.command == "x-accounts":
+        for handle in sources.accounts(cfg):
+            print(handle)
+        return 0
     if args.command == "keywords":
         return cmd_keywords(args, cfg, state)
     if args.command == "pains":

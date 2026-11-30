@@ -32,7 +32,7 @@ A daily report of the names that are starting to surge in AI: new models, produc
 
 Built for people who make pages, posts or products around new terms: SEO for AI tool sites, newsletters, directories, anyone who wants to know about "Strata" or "Seedance" the day it appears. In the one case checked so far, Strata, the radar named it three days before its rise in DataForSEO Trends ([what we measured](#what-we-measured-and-what-we-have-not)).
 
-The run completes with no paid keys. Paid reads (Glasser, AIsa, GoAnyAPI, TikHub, TrustMRR, YouTube) skip themselves. A free Google Trends fallback, consumer feeds, entity merging, an early-score gate (GitHub velocity is capped; consumer lists have a floor) and an opportunity score (demand × momentum × room × money × lifespan, beside the original prioritize / watch / skip rule) are documented in [the Chinese quickstart](README.zh-CN.md#免费快速开始). `RADAR_LLM_BASE_URL` is any OpenAI-compatible endpoint, including a local one with an empty `RADAR_LLM_API_KEY`.
+The run completes with no paid keys. Paid reads (Glasser, AIsa, GoAnyAPI, TikHub, TrustMRR, YouTube) skip themselves. With no X key, signal ① reads `state/x_posts.jsonl` (`RADAR_X_POSTS_FILE`); `python -m radar x-accounts` prints the watchlist. A free Google Trends fallback, consumer feeds, entity merging, an early-score gate (GitHub velocity is capped; consumer lists have a floor) and an opportunity score (demand × momentum × room × money × lifespan, beside the original prioritize / watch / skip rule) are documented in [the Chinese quickstart](README.zh-CN.md#免费快速开始). `RADAR_LLM_BASE_URL` is any OpenAI-compatible endpoint, including a local one with an empty `RADAR_LLM_API_KEY`.
 
 ## Why
 
