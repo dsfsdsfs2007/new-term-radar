@@ -130,14 +130,21 @@ def test_wikipedia_flags_risers_and_new_articles_that_survive(tmp_path, monkeypa
                 rows.append({"title": "Second Article", "newlen": 5000})
             return json.dumps({"query": {"recentchanges": rows}})
         if "revisions" in url:
-            return json.dumps({"query": {"pages": {
-                "1": {"title": "Kept Article", "revisions": [{"revid": 1}]},
-                "2": {"title": "Second Article", "revisions": [{"revid": 1}, {"revid": 2}]},
-            }}})
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+            titles = query.get("titles", [""])[0]
+            if "|" in titles and "rvlimit" in query:
+                return json.dumps({"error": {
+                    "code": "invalidparammix",
+                    "info": "The parameter rvlimit can not be used with multiple titles.",
+                }})
+            title = urllib.parse.unquote_plus(titles)
+            revs = [{"revid": 1}, {"revid": 2}] if title == "Second Article" else [{"revid": 1}]
+            return json.dumps({"query": {"pages": {"1": {"title": title, "revisions": revs}}}})
         raise AssertionError(url)
 
     _router(monkeypatch, fetch)
-    block = {"lang": "en", "top": 50, "spike": 3, "min_views": 20000, "new_limit": 10, "min_bytes": 1500, "min_edits": 2}
+    block = {"lang": "en", "top": 50, "spike": 3, "min_views": 20000, "new_limit": 10,
+             "min_bytes": 1500, "min_edits": 2, "pause": 0}
     first = public_signals.wikipedia(block, tmp_path, DAY)
     assert first["terms"] == [] and first["first_run"]
     second = public_signals.wikipedia(block, tmp_path, DAY)
@@ -147,6 +154,32 @@ def test_wikipedia_flags_risers_and_new_articles_that_survive(tmp_path, monkeypa
     assert "kept article" not in names and "tiny note" not in names
     assert "second article" in names
     assert all(t["family"] == "wiki" for t in second["terms"])
+
+
+def test_invalidparammix_is_reported_and_does_not_save_an_empty_snapshot(tmp_path, monkeypatch):
+    """Several titles plus rvlimit is invalidparammix. That used to count as zero edits and save {}."""
+    def fetch(url, headers=None, retries=2, pause=0.4, timeout=20):
+        if "pageviews" in url:
+            return json.dumps({"items": [{"articles": [{"article": "Ordinary_Topic", "views": 1000}]}]})
+        if "recentchanges" in url:
+            return json.dumps({"query": {"recentchanges": [
+                {"title": "Kept Article", "newlen": 4000},
+                {"title": "Second Article", "newlen": 5000},
+            ]}})
+        if "revisions" in url:
+            return json.dumps({"error": {
+                "code": "invalidparammix",
+                "info": "The parameter rvlimit can not be used with multiple titles.",
+            }})
+        raise AssertionError(url)
+
+    _router(monkeypatch, fetch)
+    got = public_signals.wikipedia(
+        {"lang": "en", "top": 10, "spike": 3, "min_views": 20000, "pause": 0, "min_bytes": 1500, "min_edits": 2},
+        tmp_path, DAY)
+    assert any("invalidparammix" in err for err in got["errors"])
+    assert not (tmp_path / "signal_wiki_new.json.gz").exists()
+    assert [t["term"] for t in got["terms"]] == []
 
 
 def test_bluesky_falls_back_and_reports_only_a_new_topic(tmp_path, monkeypatch):

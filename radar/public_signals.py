@@ -265,19 +265,55 @@ def _wiki_views(block: dict, state: Path, today: date) -> tuple[list[dict], bool
     return terms, False, errors
 
 
+def _mediawiki_error(payload: dict) -> str:
+    """MediaWiki puts a fatal error in the body (`invalidparammix` included) and still answers."""
+    err = payload.get("error") if isinstance(payload, dict) else None
+    if not isinstance(err, dict):
+        return ""
+    code = str(err.get("code") or "").strip()
+    info = " ".join(str(err.get("info") or "").split())
+    if not code and not info:
+        return ""
+    return f"{code}: {info}".strip(": ")[:160]
+
+
+def _failure(exc: BaseException) -> str:
+    """Exception text, plus the API code when the body is a MediaWiki error."""
+    body = ""
+    read = getattr(exc, "read", None)
+    if callable(read):
+        try:
+            raw = read(2000)
+            body = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
+        except Exception:  # noqa: BLE001
+            body = ""
+    if body:
+        try:
+            detail = _mediawiki_error(json.loads(body))
+        except ValueError:
+            detail = ""
+        if detail:
+            return f"{type(exc).__name__}: {detail}"[:160]
+    return f"{type(exc).__name__}: {exc}"[:160]
+
+
 def _new_articles(block: dict, state: Path, today: date) -> tuple[list[dict], bool, list[str]]:
     lang = str(block.get("lang") or "en")
     limit = int(block.get("new_limit") or 30)
     min_bytes = int(block.get("min_bytes") or 1500)
     min_edits = int(block.get("min_edits") or 2)
+    pause = float(block.get("pause") if block.get("pause") is not None else 0.2)
     url = f"https://{lang}.wikipedia.org/w/api.php?" + urllib.parse.urlencode({
         "action": "query", "list": "recentchanges", "rctype": "new", "rcnamespace": 0,
         "rcshow": "!redirect", "rclimit": limit, "rcprop": "title|ids|timestamp|sizes", "format": "json",
     })
     try:
-        payload = _json(fetch(url, retries=1, pause=0.2))
+        payload = _json(fetch(url, retries=1, pause=0))
     except Exception as exc:  # noqa: BLE001
-        return [], False, [f"new: {type(exc).__name__}: {exc}"[:160]]
+        return [], False, [f"new: {_failure(exc)}"]
+    api_err = _mediawiki_error(payload)
+    if api_err:
+        return [], False, [f"new: {api_err}"]
     changes = (payload.get("query") or {}).get("recentchanges") or []
     sized = []
     for row in changes:
@@ -289,34 +325,64 @@ def _new_articles(block: dict, state: Path, today: date) -> tuple[list[dict], bo
         if int(row.get("newlen") or 0) < min_bytes:
             continue
         sized.append(title)
-    counts = _edit_counts(lang, sized) if sized else {}
+    counts, count_errors = _edit_counts(lang, sized, min_edits, pause) if sized else ({}, [])
+    errors = [f"new: {err}" for err in count_errors]
+    # A failed edit lookup is not "zero edits". An empty snapshot here would hide the
+    # titles and make the next successful run look like the baseline.
+    if count_errors and not counts:
+        return [], False, errors
     kept = [title for title in sized if counts.get(title, 0) >= min_edits]
+    if not kept and errors:
+        return [], False, errors
     first, fresh = _diff(state, "signal_wiki_new.json.gz", kept, today)
     if first:
-        return [], True, []
+        return [], True, errors
     terms = [_term(title, "wiki", "Wikipedia new article", f"Wikipedia new: {title}") for title in fresh]
-    return terms, False, []
+    return terms, False, errors
 
 
-def _edit_counts(lang: str, titles: list[str]) -> dict[str, int]:
+def _edit_counts(lang: str, titles: list[str], min_edits: int, pause: float) -> tuple[dict[str, int], list[str]]:
+    """Revision counts, one title per request.
+
+    `rvlimit` above 1 together with several titles is `invalidparammix`. A missing
+    page is a real zero. An API error is returned and that title is left uncounted.
+    """
     out: dict[str, int] = {}
-    for start in range(0, len(titles), 20):
-        chunk = titles[start:start + 20]
+    errors: list[str] = []
+    rvlimit = min(max(int(min_edits), 1), 5)
+    for index, title in enumerate(titles):
+        if index and pause:
+            time.sleep(pause)
         url = f"https://{lang}.wikipedia.org/w/api.php?" + urllib.parse.urlencode({
-            "action": "query", "prop": "revisions", "rvlimit": 5, "rvprop": "ids",
-            "titles": "|".join(chunk), "format": "json",
+            "action": "query", "prop": "revisions", "rvlimit": rvlimit, "rvprop": "ids",
+            "titles": title, "format": "json",
         })
         try:
-            payload = _json(fetch(url, retries=1, pause=0.2))
-        except Exception:  # noqa: BLE001
+            payload = _json(fetch(url, retries=1, pause=0))
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{title}: {_failure(exc)}")
+            continue
+        api_err = _mediawiki_error(payload)
+        if api_err:
+            errors.append(f"{title}: {api_err}")
             continue
         pages = (payload.get("query") or {}).get("pages") or {}
+        found: int | None = None
         for page in pages.values() if isinstance(pages, dict) else []:
-            if not isinstance(page, dict) or page.get("missing") is not None:
+            if not isinstance(page, dict):
                 continue
-            title = " ".join(str(page.get("title") or "").split())
-            out[title] = len(page.get("revisions") or [])
-    return out
+            if page.get("missing") is not None or page.get("invalid") is not None:
+                found = 0
+                continue
+            found = len(page.get("revisions") or [])
+            name = " ".join(str(page.get("title") or "").split())
+            if name:
+                out[name] = found
+        if found is None:
+            errors.append(f"{title}: no pages")
+            continue
+        out[title] = found
+    return out, errors
 
 
 def wikipedia(block: dict, state: Path, today: date) -> dict:
