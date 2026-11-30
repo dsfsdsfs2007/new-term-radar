@@ -25,13 +25,21 @@ DEFAULTS = {
     "known_terms": [],
     "stop_words": [],
     "judge": {"model": "gpt-4.1-mini", "min_score": 0.5},
+    # Spellings of one thing ("hotel lobby ai", "#hotellobby") become one lead. llm_confirm asks the
+    # model (RADAR_LLM_* or AIsa) before keeping a merge, and to attach an English search phrase.
+    "entities": {"enabled": True, "llm_confirm": False},
+    # Free funnel. Only terms at min_score, or with breadth_pass, are sent to the keyword table.
+    "early": {"enabled": True, "min_score": 0.6, "breadth_pass": 0.8, "push_score": 0.8,
+              "push_families": ["short"], "per_day": 5, "llm_intent": True,
+              "weights": {"breadth": 0.30, "velocity": 0.25, "novelty": 0.20, "intent": 0.15, "name": 0.10}},
     "breakout": {"window_days": 14, "min_stars": 300, "velocity_min": 200, "delta_min": 400},
     "new_sites": {"queries": {"ai": "%ai%"}, "weekday": 0, "window_days": 90, "min_etv": 1000, "min_keywords": 20,
                   "words": 10},
     "review": {"after_days": 14, "per_day": 5},
     "usecases": {"per_day": 5, "model": "claude-sonnet-4-6", "min_volume": 50, "trends_max": 10, "recheck_days": 3,
                  "location_code": 2840, "benchmark": "gpts", "min_daily": 300, "related": True, "related_geo": "US",
-                 "country_trends": True, "country_min_volume": 1000, "country_max": 8},
+                 "country_trends": True, "country_min_volume": 1000, "country_max": 8,
+                 "consumer_templates": False, "suggest": False},
     "competition": {"max_rows": 8, "weak_dr": 30, "location_code": 2840, "page_age": True},
     # for the keyword table's prioritize and watch rows (radar/wordage.py, markets.py, serpshape.py)
     "word_age": {"enabled": True, "time_range": "past_5_years", "new_days": 180},
@@ -64,8 +72,16 @@ DEFAULTS = {
                 "max_leads": 12, "visits": True, "rank_max": 350, "max_visits": 300000, "pool": 60, "model": "gpt-4.1-mini"},
     "builders": {"weekday": 0, "platforms": ["lovable", "v0", "beehiiv"], "per_platform": 100, "rank_max": 350, "pool": 40,
                  "max_leads": 12},
-    "feeds": {"enabled": ["producthunt", "hn", "openrouter", "appstore", "awesome", "taaft", "google_new", "trending", "rising"],   # civitai: anime checkpoints, mostly
+    "feeds": {"enabled": ["producthunt", "hn", "openrouter", "appstore", "awesome", "taaft", "google_new", "trending", "rising",
+                          "youtube", "trending_now", "reddit_hot", "crtsh"],   # civitai: anime checkpoints, mostly
               "weekly": ["google_new", "rising"], "weekday": 0, "max_per_feed": 10, "hn_points": 30,
+              # strict: the TOOLISH list. loose: also trend/meme/viral. off: keep every trending phrase, including memes.
+              "toolish": "strict",
+              "youtube_queries": ["ai trend", "ai filter", "ai video effect", "capcut template"],
+              "youtube_hours": 48,
+              "reddit_subs": ["aivideo", "ChatGPT", "StableDiffusion", "singularity", "TikTokCringe"],
+              "crtsh_patterns": ["ai-video", "ai-filter", "ai-effect"],
+              "trending_geo": "US",
               "app_genres": [6007, 6008, 6027, 6002],      # Productivity, Photo & Video, Graphics & Design, Utilities
               "awesome": ["https://raw.githubusercontent.com/punkpeye/awesome-mcp-servers/main/README.md"],
               "google_new": ["figma.com/community/plugin", "theresanaiforthat.com/ai/", "chromewebstore.google.com/detail"],

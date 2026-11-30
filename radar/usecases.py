@@ -60,12 +60,13 @@ import json
 import os
 import re
 import statistics
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
 
-from . import UA, aisa, backend, competition, curve, dotcom, goanyapi, markets, review, serpshape, snap, wordage, yours
+from . import UA, aisa, backend, competition, curve, dotcom, goanyapi, markets, paid, review, serpshape, snap, trends_free, wordage, yours
 
 POSTS_KEPT = 12
 POST_CHARS = 400
@@ -144,7 +145,7 @@ def evidence(names: list[str], repos: dict[str, str], today: date,
             d = data.get("s") or {}
             tweets = d.get("tweets") or (d.get("data") or {}).get("tweets") or []
         except aisa.AisaError as exc:
-            error = " ".join(re.sub(r"<[^>]+>", " ", str(exc)).split())[:80]
+            error = "" if paid.is_no_key(exc) else " ".join(re.sub(r"<[^>]+>", " ", str(exc)).split())[:80]
         posts = sorted(({"text": " ".join((t.get("text") or "").split()), "likes": int(t.get("likeCount") or 0),
                          "by": (t.get("author") or {}).get("userName") or "?", "url": t.get("url", "")} for t in tweets),
                        key=lambda p: -p["likes"])[:POSTS_KEPT]
@@ -279,12 +280,51 @@ def relevant(cands: list[dict]) -> list[dict]:
     return [c for c in cands if not c.get("is_name") and c.get("relevance", 1.0) >= RELEVANT_MIN]
 
 
+TEMPLATES = ("{x} ai", "{x} ai generator", "{x} video", "{x} filter", "{x} trend",
+             "how to make {x}", "{x} free", "{x} online", "{x} app", "{x} template", "{x} capcut")
+
+
+def consumer_phrases(name: str) -> list[dict]:
+    """Fixed consumer queries around a meme or effect. Phrases that add no new word are dropped."""
+    words = set(name.split())
+    out, seen = [], set()
+    for pattern in TEMPLATES:
+        phrase = " ".join(pattern.format(x=name).lower().split())
+        extra = [w for w in phrase.split() if w not in words]
+        if not extra or phrase in seen or len(phrase.split()) > 8:
+            continue
+        seen.add(phrase)
+        out.append({"phrase": phrase, "evidence": "consumer search pattern", "brand": False, "source": "template"})
+    return out
+
+
+def google_suggest(name: str) -> list[str]:
+    """Google's autocomplete for `name`. Empty when the unofficial endpoint fails."""
+    url = "https://suggestqueries.google.com/complete/search?" + urllib.parse.urlencode({"client": "firefox", "q": name})
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=8) as res:
+        data = json.loads(res.read().decode("utf-8", "replace"))
+    return [" ".join(str(item).lower().split()) for item in (data[1] if isinstance(data, list) and len(data) > 1 else [])
+            if isinstance(item, str) and item.strip()]
+
+
 def volumes(phrases: list[str], location_code: int) -> tuple[dict[str, dict], int]:
-    """{phrase: {"volume", "month"}} from Google Ads, one batch call."""
+    """{phrase: {"volume", "month"}} from Google Ads, one batch call.
+
+    With no paid key, returns ({}, 0) and sets volumes.meta['source'] to "skipped". The table
+    then keeps the phrases and reads their shape from the free Trends client.
+    """
+    volumes.meta = {"source": "paid"}
     if not phrases:
         return {}, 0
-    data, cost = backend.call([{"call_id": "vol", "tool": VOLUME_TOOL, "arguments": {"body": [{
-        "keywords": phrases, "location_code": location_code, "language_code": "en"}]}}])
+    try:
+        data, cost = backend.call([{"call_id": "vol", "tool": VOLUME_TOOL, "arguments": {"body": [{
+            "keywords": phrases, "location_code": location_code, "language_code": "en"}]}}])
+    except aisa.AisaError as exc:
+        if not paid.is_no_key(exc):
+            raise
+        volumes.meta = {"source": "skipped"}
+        return {}, 0
     out = {}
     for r in ((data.get("vol") or {}).get("tasks") or [{}])[0].get("result") or []:
         months = sorted((f"{m['year']}-{m['month']:02d}", int(m.get("search_volume") or 0)) for m in r.get("monthly_searches") or [])
@@ -448,13 +488,25 @@ def _pairs(task: dict) -> list[tuple[date, int, int]]:
 
 
 def fetch_series(keywords: list[str], benchmark: str, today: date) -> tuple[dict[str, dict], int]:
-    """{keyword: {"solo": [(day, value)], "pair": [(day, value, benchmark value)]}}: two Trends lookups each."""
+    """{keyword: {"solo": [(day, value)], "pair": [(day, value, benchmark value)]}}: two Trends lookups each.
+
+    With no paid key, the same shape comes from the free Trends client (fetch_series.meta['source'] == "free").
+    Callers drop the unsettled last two days, as they do for the paid series.
+    """
+    fetch_series.meta = {"source": "paid", "errors": ""}
     window = {"date_from": (today - timedelta(days=TRENDS_DAYS)).isoformat(), "date_to": today.isoformat()}
     calls = []
     for i, k in enumerate(keywords):
         calls.append({"call_id": f"s{i}", "tool": review.TOOL, "arguments": {"body": [{"keywords": [k], **window}]}})
         calls.append({"call_id": f"p{i}", "tool": review.TOOL, "arguments": {"body": [{"keywords": [k, benchmark], **window}]}})
-    data, cost = backend.call_all(calls)
+    try:
+        data, cost = backend.call_all(calls)
+    except aisa.AisaError as exc:
+        if not paid.is_no_key(exc):
+            raise
+        series, errors = trends_free.for_keywords(keywords, benchmark, today, TRENDS_DAYS)
+        fetch_series.meta = {"source": "free", "errors": "; ".join(errors)[:300]}
+        return series, 0
     task = lambda cid: ((data.get(cid) or {}).get("tasks") or [{}])[0]  # noqa: E731
     return {k: {"solo": review._series(task(f"s{i}")), "pair": _pairs(task(f"p{i}"))} for i, k in enumerate(keywords)}, cost
 
@@ -507,6 +559,25 @@ def run(cfg: dict, state: Path, names: list[str], repos: dict[str, str], today: 
             cands = [dict(u, source="model") for u in propose(c["model"], name, ev[name])]
         except backend.NoLLM as exc:            # no model to ask: the names are still read, without generic terms of their own
             cands, no_model = [], str(exc)
+        if c.get("consumer_templates"):
+            have = {u["phrase"] for u in cands}
+            cands += [u for u in consumer_phrases(name) if u["phrase"] not in have]
+        if c.get("suggest"):
+            try:
+                ideas = google_suggest(name)
+            except (OSError, ValueError, IndexError, KeyError):
+                ideas = []
+            have = {u["phrase"] for u in cands}
+            for phrase in ideas:
+                if not phrase or phrase in have or phrase == name:
+                    continue
+                if name in phrase:
+                    tails.setdefault(name, [])
+                    if phrase not in tails[name]:
+                        tails[name].append(phrase)
+                elif len(phrase.split()) >= 2:
+                    cands.append({"phrase": phrase, "evidence": f"google suggest for {name}", "brand": False, "source": "suggest"})
+                    have.add(phrase)
         if use_related:
             try:
                 related, cost_r = goanyapi.related_queries(name, c["related_geo"])
@@ -528,10 +599,15 @@ def run(cfg: dict, state: Path, names: list[str], repos: dict[str, str], today: 
                 row["source"] = "searched"
     bench = c["benchmark"].lower()
     vol, c2 = volumes(sorted(proposed), c["location_code"])
-    generic = sorted((dict(r, **vol[p]) for p, r in proposed.items() if vol.get(p, {}).get("volume", 0) >= c["min_volume"]),
-                     key=lambda r: -r["volume"])[:c["trends_max"]]
+    vol_meta = getattr(volumes, "meta", {}) or {}
+    if vol_meta.get("source") == "skipped":
+        generic = [dict(r, volume=0, month="") for r in proposed.values()][:c["trends_max"]]
+    else:
+        generic = sorted((dict(r, **vol[p]) for p, r in proposed.items() if vol.get(p, {}).get("volume", 0) >= c["min_volume"]),
+                         key=lambda r: -r["volume"])[:c["trends_max"]]
     rows = [{"term": n, "phrase": n, "kind": "name", "names": [], "brand": True, "evidence": "", **vol.get(n, {})} for n in todo] + generic
     series, c3 = fetch_series([r["phrase"] for r in rows], bench, today)
+    trend_meta = getattr(fetch_series, "meta", {}) or {}
     local, c4, local_errors = country_series(rows, c) if goanyapi.key() and c.get("country_trends", True) else ({}, 0, [])
     daily = measure(rows, series, c["min_daily"], today, local)
     acted, first = [r for r in rows if r["decision"] in ("prioritize", "watch")], [r for r in rows if r["decision"] == "prioritize"]
@@ -557,6 +633,8 @@ def run(cfg: dict, state: Path, names: list[str], repos: dict[str, str], today: 
             "related": use_related, "tails": {n: v for n, v in tails.items() if v}, "cosearch": cosearch,
             "related_errors": related_errors, "geo": c["related_geo"], "country_errors": local_errors, "no_model": no_model,
             "competition_errors": comp_errors, "extra_errors": age_errors + market_errors + serp_errors + own_errors + com_errors,
+            "trends_free": trend_meta.get("source") == "free", "trends_free_error": trend_meta.get("errors") or "",
+            "volume_skipped": vol_meta.get("source") == "skipped",
             "cost_micros": cost + c0 + c2 + c3 + c4 + c5 + c6 + c7 + c8 + backend.take_chat_cost()}
 
 
@@ -581,4 +659,4 @@ def names_to_read(leads_today: list[dict], recent_sources: list[dict]) -> list[s
 def degraded(uc: dict) -> bool:
     """A source failed during this run, so the table holds less than it would have."""
     return bool(uc.get("posts_error") or uc.get("related_errors") or uc.get("country_errors") or uc.get("competition_errors")
-                or uc.get("no_model"))
+                or uc.get("no_model") or uc.get("trends_free_error"))

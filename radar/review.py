@@ -21,7 +21,7 @@ import sqlite3
 import statistics
 from datetime import date, timedelta
 
-from . import backend, store
+from . import aisa, backend, paid, store, trends_free
 
 BEFORE_DAYS = 30
 MAX_VARIANTS = 3      # each costs one Trends task ($0.0012 in October 2026)
@@ -161,7 +161,12 @@ def review(cfg: dict, conn: sqlite3.Connection, today: date | None = None) -> di
     if not due:
         return {"checked": [], "cost_micros": 0, "after_days": c["after_days"]}
     calls, plan = plan_calls(due, today, c["after_days"])
-    data, cost = backend.call_all(calls)
+    try:
+        data, cost = backend.call_all(calls)
+    except aisa.AisaError as exc:
+        if not paid.is_no_key(exc):
+            raise
+        return _review_free(c, conn, plan, today)
     checked = []
     for ids, term, first_seen, keys in plan:
         if not all(cid in data for cid in ids):
@@ -178,3 +183,33 @@ def review(cfg: dict, conn: sqlite3.Connection, today: date | None = None) -> di
                 row["unclear"] = why
         checked.append(row)
     return {"checked": checked, "cost_micros": cost, "after_days": c["after_days"]}
+
+
+def _review_free(c: dict, conn: sqlite3.Connection, plan: list[tuple], today: date) -> dict:
+    """The same verdict as the paid review, read from the free Trends client. A keyword that
+    cannot be fetched stays due. The unsettled tail is dropped by settled(), as for DataForSEO."""
+    checked, errors = [], []
+    for _ids, term, first_seen, keys in plan:
+        per: dict[str, dict] = {}
+        failed = False
+        start = first_seen - timedelta(days=BEFORE_DAYS)
+        for key in keys:
+            points, err = trends_free.daily(key, start, today)
+            if err and not points:
+                errors.append(f"{term}: {err}"[:160])
+                failed = True
+                break
+            per[key] = rose(settled(points, today), first_seen)
+        if failed:
+            if (today - first_seen).days > c["after_days"] + 14:
+                store.save_verdict(conn, term, "no_data", None, {}, today)
+            continue
+        v, lead = verdict(per, first_seen)
+        store.save_verdict(conn, term, v, lead, per, today)
+        row = {"term": term, "first_seen": first_seen.isoformat(), "verdict": v, "lead_days": lead, "source": "free"}
+        if v == "hit":
+            why = unclear(first_seen, earliest_rise(per))
+            if why:
+                row["unclear"] = why
+        checked.append(row)
+    return {"checked": checked, "cost_micros": 0, "after_days": c["after_days"], "source": "free", "errors": errors}

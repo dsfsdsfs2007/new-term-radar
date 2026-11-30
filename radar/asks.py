@@ -25,7 +25,7 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from . import UA, ai_answers, aisa, backend, competition, snap, social, usecases
+from . import UA, ai_answers, aisa, backend, competition, paid, snap, social, usecases
 from .i18n import t
 
 CHUNK = 20
@@ -182,6 +182,9 @@ def asks(cfg: dict, state: Path, today: date | None = None) -> dict:
     c = cfg["asks"]
     today = today or date.today()
     posts, cost, errors = collect(c)
+    if not posts and paid.all_no_key(errors):
+        return {"skipped": True, "no_key": True, "terms": [], "rows": [], "quiet": [], "read": 0, "asks": 0,
+                "unsized": 0, "errors": [], "cost_micros": 0}
     kept, failed = classify(c["model"], posts)
     jobs: dict[str, dict] = {}
     for p in kept:

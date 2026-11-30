@@ -25,7 +25,7 @@ from __future__ import annotations
 import re
 from urllib.parse import urlsplit
 
-from . import aisa, competition
+from . import aisa, competition, paid
 
 LOCALES = {"en", "de", "fr", "es", "it", "pt", "nl", "ja", "ko", "zh", "ru", "pl", "tr", "ar", "id", "vi", "th", "sv", "da", "no", "fi"}
 
@@ -99,7 +99,7 @@ def assess(rows: list[dict], cfg: dict) -> tuple[int, list[str]]:
                 page, spent = competition.page_one(r["phrase"], c["location_code"], c["language_code"], c["device"])
                 cost, results = cost + spent, page["results"]
             except aisa.AisaError as exc:
-                errors.append(f"{r['phrase']} (SERP shape): {exc}")
+                errors += paid.quiet(exc, f"{r['phrase']} (SERP shape)")
                 continue
         r["serp"] = shape(results, r["phrase"], c["platforms"])
     return cost, errors

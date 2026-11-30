@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from . import asks, backend, competition, opportunity, sellers, config, judge, usecases, yours
+from . import asks, backend, competition, entities, opportunity, sellers, config, judge, usecases, yours
 from .i18n import t
 
 SHOWN = 20
@@ -19,8 +19,10 @@ def leads(cfg: dict, blocks: dict[str, dict]) -> tuple[list[dict], dict]:
     out: dict[str, dict] = {}
     for kind, block in blocks.items():
         for r in block.get("terms", []):
-            row = out.setdefault(r["term"], {"term": r["term"], "kinds": [], "signals": [], "examples": [], "variants": [], "posts": []})
+            row = out.setdefault(r["term"], {"term": r["term"], "kinds": [], "signals": [], "examples": [], "variants": [], "posts": [], "families": []})
             row["kinds"].append(kind)
+            if r.get("family") and r["family"] not in row["families"]:
+                row["families"].append(r["family"])
             row["signals"].append(r.get("note") or t("note_surge", label=t(f"kind_{kind}"), n=r["recent"], lift=r["lift"]))
             row["examples"] += r.get("examples", [])
             row["posts"] += r.get("posts", [])
@@ -29,7 +31,7 @@ def leads(cfg: dict, blocks: dict[str, dict]) -> tuple[list[dict], dict]:
                 row["repo"] = r["repo"]
             if r.get("about"):
                 row["about"] = r["about"]
-    rows = list(out.values())
+    rows = entities.merge(list(out.values()), cfg)
     for r in rows:
         r["known"] = config.known(cfg, r["term"])
         opportunity.tag(r)
@@ -255,6 +257,8 @@ def _feed_lines(fd: dict) -> list[str]:
         lines.append(t("feeds_first", feeds=", ".join(WHERE.get(n, n) for n in fd["first_run"])))
     if fd.get("errors"):
         lines.append(t("feeds_err", why="; ".join(fd["errors"][:4])))
+    if fd.get("skipped_no_key"):
+        lines.append(t("feeds_skip_key", names=", ".join(fd["skipped_no_key"])))
     return lines if len(lines) > 3 else []
 
 
@@ -413,6 +417,9 @@ def _status_lines(b: dict[str, dict], extra: dict[str, dict]) -> list[str]:
     if sm.get("error"):
         lines.append(t("st_sitemaps", state=sm["error"]))
     lines += _extra_status(extra)
+    skipped_paid = [k for k, blk in b.items() if isinstance(blk, dict) and blk.get("no_key")]
+    if skipped_paid:
+        lines.append(t("paid_skipped", names=", ".join(skipped_paid)))
     timed = [(k, v["seconds"]) for k, v in [*b.items(), *extra.items()] if isinstance(v, dict) and v.get("seconds") is not None]
     slow = sorted(((k, sec) for k, sec in timed if sec >= 60), key=lambda kv: -kv[1])
     if timed:
@@ -437,7 +444,7 @@ def _minutes(seconds: int) -> str:
 
 
 def daily(cfg: dict, lead: list[dict], b: dict[str, dict], gsc: dict, rev: dict, summ: dict, extra: dict[str, dict]) -> str:
-    lines = [t("title"), *keyword_table(cfg, extra.get("usecases", {"skipped": True})), *_side_lines(extra.get("sidelights", {"skipped": True})),
+    lines = [t("title"), *_early_lines(extra.get("early")), *keyword_table(cfg, extra.get("usecases", {"skipped": True})), *_side_lines(extra.get("sidelights", {"skipped": True})),
              "", t("leads_h"), "", t("leads_cols"), "|---|---|---|---|---|---|"]
     names_ = named(cfg, lead)
     for r in names_[:SHOWN]:
@@ -674,7 +681,8 @@ def keyword_table(cfg: dict, uc: dict) -> list[str]:
     c = cfg["usecases"]
     if usecases.degraded(uc):
         lines += [t("uc_degraded"), ""]
-    lines += [t("uc_intro", names=", ".join(uc["names"]), proposed=uc["proposed"], relevant=uc["relevant"], kept=uc["kept"], min=c["min_volume"],
+    intro = "uc_intro_free" if uc.get("volume_skipped") else "uc_intro"
+    lines += [t(intro, names=", ".join(uc["names"]), proposed=uc["proposed"], relevant=uc["relevant"], kept=uc["kept"], min=c["min_volume"],
                 month=uc["volume_month"] or "?"),
               t("uc_bench", bench=uc["benchmark"], bench_daily=uc["bench_daily"]) if uc.get("bench_daily") else t("uc_bench_none", bench=uc["benchmark"]), "",
               t("uc_cols", bench=uc["benchmark"]), "|" + "---|" * 16]
@@ -717,12 +725,34 @@ def keyword_table(cfg: dict, uc: dict) -> list[str]:
         lines += ["", t("uc_no_evidence", names=", ".join(uc["no_evidence"]))]
     if uc.get("posts_error"):
         lines += ["", t("uc_posts_err", why=uc["posts_error"])]
-    if uc.get("no_model"):
+    if uc.get("no_model") and not any(r.get("kind") == "generic" for r in uc["rows"]):
         lines += ["", t("uc_no_model", why=uc["no_model"])]
     if uc.get("related_errors"):
         lines += ["", t("uc_related_err", names="; ".join(uc["related_errors"]))]
     elif not uc.get("related"):
         lines += ["", t("uc_related_off")]
+    if uc.get("volume_skipped"):
+        lines += ["", t("uc_volume_off")]
+    if uc.get("trends_free"):
+        lines += ["", t("uc_trends_free", detail=uc.get("trends_free_error") or t("dash"))]
+    return lines
+
+
+def _early_lines(block: dict | None) -> list[str]:
+    """The free early-score table. Omitted when nothing was scored."""
+    block = block or {}
+    if block.get("error"):
+        return ["", t("early_h"), "", block["error"]]
+    rows = block.get("rows") or []
+    if not rows:
+        return []
+    lines = ["", t("early_h"), "", t("early_intro"), "", t("early_cols"), "|---|---|---|---|---|---|---|"]
+    for r in rows[:20]:
+        e = r["early"]
+        lines.append(f"| **{r['term']}** | {e['score']:.2f} | {e['breadth']:.2f} | {e['velocity']:.2f} | "
+                     f"{e['novelty']:.2f} | {e['intent']:.2f} | {e['name']:.2f} |")
+    if block.get("enabled", True):
+        lines.append(t("early_gate", names=", ".join(block.get("gated") or []) or t("dash"), n=block.get("per_day", 5)))
     return lines
 
 

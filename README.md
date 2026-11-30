@@ -32,6 +32,8 @@ A daily report of the names that are starting to surge in AI: new models, produc
 
 Built for people who make pages, posts or products around new terms: SEO for AI tool sites, newsletters, directories, anyone who wants to know about "Strata" or "Seedance" the day it appears. In the one case checked so far, Strata, the radar named it three days before its rise in DataForSEO Trends ([what we measured](#what-we-measured-and-what-we-have-not)).
 
+The run completes with no paid keys. Paid reads (Glasser, AIsa, GoAnyAPI, TikHub, TrustMRR, YouTube) skip themselves. A free Google Trends fallback, consumer feeds, entity merging and an early-score gate are documented in [the Chinese quickstart](README.zh-CN.md#免费快速开始). `RADAR_LLM_BASE_URL` is any OpenAI-compatible endpoint, including a local one with an empty `RADAR_LLM_API_KEY`.
+
 ## Why
 
 A new name leaves a trail, in this order:

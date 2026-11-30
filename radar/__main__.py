@@ -49,9 +49,9 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import asks, breakout, config, feeds, gsc, money, new_sites, notify, pains, report, review, revenue, seller_history, sellers, \
+from . import asks, breakout, config, early, feeds, gsc, money, new_sites, notify, pains, report, review, revenue, seller_history, sellers, \
     sidelights, sitemaps, sources, store, usecases
-from .i18n import t
+from .i18n import set_lang, t
 
 SKIPPABLE = {"x", "hf", "breakout", "sitemaps", "newsites", "revenue", "asks", "sellers", "gsc", "review", "judge", "usecases", "tutorials",
              "feeds", "builders", "money", "sidelights"}
@@ -71,12 +71,15 @@ def run(fn, skip: bool = False) -> dict:
     return out
 
 
-def _finish(args, text: str, subject: str) -> None:
+def _finish(args, text: str, subject: str, alerts: list | None = None) -> None:
     if args.out:
         Path(args.out).write_text(text)
     print(text)
     if args.mail:
         print(notify.send(subject, text))
+    note = notify.push(subject, alerts or [])
+    if note:
+        print(note)
 
 
 def cmd_sources(args, cfg: dict, state: Path) -> int:
@@ -115,6 +118,10 @@ def cmd_daily(args, cfg: dict, state: Path) -> int:
     lead, judged = report.leads(cfg, blocks)
     conn = store.connect(state)
     extra = {"judge": judged, "record": run(lambda: {"recorded": store.record(conn, report.to_record(cfg, lead))})}
+    try:
+        extra["early"] = early.apply(cfg, state, lead, conn)
+    except Exception as exc:  # noqa: BLE001 — scoring sorts the report; it must not stop it
+        extra["early"] = {"rows": [], "error": f"{type(exc).__name__}: {str(exc)[:160]}", "enabled": False}
     # What the viewers of a widely shared walkthrough ask for: the one-click tool behind a ⚡ lead.
     extra["tutorials"] = run(lambda: pains.tutorial_asks(cfg, report.named(cfg, lead)),
                              "tutorials" in args.skip or not cfg["tutorials"]["max_leads"])
@@ -122,6 +129,10 @@ def cmd_daily(args, cfg: dict, state: Path) -> int:
     extra["recent_sources"] = run(lambda: {"rows": store.recent_sources(conn)}, not {"x", "hf"} <= args.skip)
     # The names to read for their generic terms: things, not words that surged (usecases.names_to_read).
     names = usecases.names_to_read(report.to_record(cfg, lead), extra["recent_sources"].get("rows", []))
+    if cfg.get("early", {}).get("enabled", True) and extra["early"].get("enabled", True):
+        names = early.select(names, lead, cfg)
+        extra["early"]["gated"] = names
+        extra["early"]["per_day"] = cfg["early"].get("per_day", cfg["usecases"]["per_day"])
     repos = {r["term"]: r["repo"] for r in lead if r.get("repo")}
     about = {r["term"]: r["about"] for r in lead if r.get("about")}      # a paying product's own description
     extra["usecases"] = run(lambda: usecases.run(cfg, state, list(dict.fromkeys(names)), repos, texts=about),
@@ -139,10 +150,15 @@ def cmd_daily(args, cfg: dict, state: Path) -> int:
     rev = run(lambda: review.review(cfg, conn), "review" in args.skip)
     summ = run(lambda: store.summary(conn))
     text = report.daily(cfg, lead, blocks, found, rev, summ, extra)
+    alerts = early.strong(lead, cfg) if cfg.get("early", {}).get("enabled", True) else []
+    for row in (extra.get("usecases") or {}).get("rows") or []:
+        if row.get("decision") == "prioritize" and row.get("phrase") not in {a["term"] for a in alerts}:
+            alerts.append({"term": row["phrase"], "score": None, "families": [], "suggestions": early.suggestions(row["phrase"]),
+                           "why": "prioritize"})
     if args.out:
         Path(args.out).with_suffix(".json").write_text(json.dumps(
             {"leads": lead, **blocks, "gsc": found, "review": rev, "summary": summ, "keywords": extra["usecases"]}, ensure_ascii=False, indent=1, default=str))
-    _finish(args, text, f"New-term radar {date.today()}")
+    _finish(args, text, f"New-term radar {date.today()}", alerts)
     return 0
 
 
@@ -270,6 +286,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--feeds", action="store_true", help="run the weekly feeds (Google's new pages, rising root words) today")
     p.add_argument("--extension", action="append", default=[], metavar="ID", help="for `pains`: a Chrome extension to read the reviews of")
     p.add_argument("--mail", action="store_true", help="mail the report (see radar/notify.py)")
+    p.add_argument("--lang", choices=["en", "zh"], help="report language, overriding config.json")
     p.add_argument("--platform", action="append", choices=sorted(sellers.PLATFORMS), help="for `history pull` and `update`: one platform (default: all)")
     p.add_argument("--max-usd", type=float, help="for `history pull` (default 20), `update` (default 3) and `sort` (default 30): stop at this spend")
     p.add_argument("--workers", type=int, default=32, help="for `history read`: home pages fetched at a time")
@@ -285,6 +302,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "keywords" and not args.names:
         p.error("keywords: give at least one name")
     cfg = config.load(Path(args.config) if args.config else None)
+    if getattr(args, "lang", None):
+        cfg["lang"] = args.lang
+        set_lang(args.lang)
     if "judge" in args.skip:
         cfg["judge"]["model"] = ""
     state.mkdir(parents=True, exist_ok=True)

@@ -32,6 +32,58 @@
 
 适合围绕新词做页面、写内容、做产品的人：AI 工具站的 SEO、Newsletter、导航站，或者任何想在「Strata」「Seedance」出现当天就知道的人。比趋势曲线早多少，目前只核对过一个例子：雷达报出 Strata，比它在 DataForSEO Trends 里起量早 3 天（见[实测过什么](#实测过什么没测过什么)）。
 
+## 免费快速开始
+
+不配置任何付费 key 也能跑完一天。X 时间线、DataForSEO 的搜索量和 Trends、GoAnyAPI、TikHub、新站查询会自己跳过，报告里写明跳过了哪些。剩下的是公开页面：Hugging Face、GitHub、站点地图、Product Hunt、Show HN、OpenRouter、App Store、awesome 列表，以及这层免费信号：
+
+- Google Trends 的非官方读法（装了 [pytrends](https://pypi.org/project/pytrends/) 就用它，否则直接请求 trends.google.com）。最后两天的数据不算数。被限流或打不开就停，不拖垮整次运行。
+- YouTube Shorts 近似（官方 Data API，`videoDuration=short`，需要免费的 `YOUTUBE_API_KEY`；没有 key 就跳过）
+- Google Trending Now（非官方 RSS，接口会变）
+- Reddit 热帖（公开 `.json`，可能 403）
+- crt.sh 上近 7 天的新证书名
+
+```bash
+pip install -e .
+python -m radar daily --out report.md
+python -m radar daily --out report.md --lang zh
+```
+
+名字判断和用途词提取走任意 OpenAI 兼容接口。本地 Ollama 可以不填 key：
+
+```bash
+export RADAR_LLM_BASE_URL=http://127.0.0.1:11434/v1
+export RADAR_LLM_MODEL=llama3.2
+export RADAR_LLM_API_KEY=
+```
+
+不设这三项、也没有 AIsa key 时，判断会跳过，报告照样写出来。
+
+强信号可以推到 Telegram 或飞书。两个都没配就什么都不发。
+
+```bash
+export TELEGRAM_BOT_TOKEN=...
+export TELEGRAM_CHAT_ID=...
+export FEISHU_WEBHOOK_URL=https://open.feishu.cn/open-apis/bot/v2/hook/...
+```
+
+`config.example.json` 里 `feeds.toolish` 是 `off`，热搜里的梗和模板名会留下来（代码默认仍是 `strict`，和以前一样只留工具味的词）。`consumer_templates` 和 `suggest` 在示例里打开，会给高分名字补一组消费向搜索词。中文报告把 `lang` 改成 `zh`，或加上 `--lang zh`。
+
+```json
+{
+  "lang": "zh",
+  "feeds": {"toolish": "off"},
+  "entities": {"enabled": true, "llm_confirm": false},
+  "early": {
+    "enabled": true,
+    "min_score": 0.6,
+    "weights": {"breadth": 0.30, "velocity": 0.25, "novelty": 0.20, "intent": 0.15, "name": 0.10}
+  },
+  "usecases": {"consumer_templates": true, "suggest": true}
+}
+```
+
+早期分把多源交叉、速度、新鲜度、消费意图和名字分加在一起。只有达到 `min_score`（或来源足够多）的词才会继续去查搜索量和 Trends；有付费 key 时，也只有这些词会花那笔钱。
+
 ## 为什么做这个
 
 一个新名字会按这个顺序留下痕迹：

@@ -31,7 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 
-from . import aisa, backend, goanyapi, page_age, snap
+from . import aisa, backend, goanyapi, page_age, paid, snap
 
 SERP_TOOL = "post_dataforseo_serp_google_organic_live"
 KD_TOOL = "post_dataforseo_labs_google_keyword_overview_live"
@@ -199,13 +199,13 @@ def assess(rows: list[dict], cfg: dict, state: Path) -> tuple[int, list[str]]:
             pages[r["phrase"]], spent = page_one(r["phrase"], c["location_code"])
             cost += spent
         except aisa.AisaError as exc:
-            errors.append(f"{r['phrase']}: {exc}")
+            errors += paid.quiet(exc, r["phrase"])
     try:
         kds, spent = difficulty([r["phrase"] for r in picked], c["location_code"])
         cost += spent
     except aisa.AisaError as exc:
         kds = {}
-        errors.append(f"difficulty: {exc}")
+        errors += paid.quiet(exc, "difficulty")
     dr, spent = ratings([x["domain"] for p in pages.values() for x in p["results"]], state)
     cost += spent
     for r in picked:

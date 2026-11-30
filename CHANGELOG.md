@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **A full day with no paid keys.** X, DataForSEO volume and Trends, GoAnyAPI, TikHub, new-site lookups and TrustMRR skip cleanly when their keys are absent. The report names what was skipped.
+- **Free Google Trends.** With no Glasser or AIsa key, the keyword table and the 14-day review read Trends through pytrends when it is installed, otherwise through trends.google.com. The last two unsettled days are dropped. A rate limit or a failure stops further free calls and is written into the report.
+- **Consumer signals.** `feeds.toolish` is `strict` (the old list), `loose`, or `off`. YouTube Shorts (optional `YOUTUBE_API_KEY`, `videoDuration=short`), Google Trending Now, Reddit hot posts and crt.sh new-domain names each fail on their own.
+- **One name, one lead.** Variant spellings and hashtags merge by compact form, token overlap and a short edit distance. `entities.llm_confirm` can ask the configured model, including for an English phrase of a non-English name.
+- **Early score.** Breadth, velocity, novelty, consumer intent and the name score, weights in `early.weights`. Only terms at `min_score` (or wide enough) go on to volume and Trends, so a paid key is only spent on them. Strong short-video signals can be pushed to Telegram (`TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`) or Feishu (`FEISHU_WEBHOOK_URL`).
+- **Chinese reports.** `lang: zh` or `--lang zh`. The model steps keep using `RADAR_LLM_BASE_URL` / `RADAR_LLM_MODEL` / `RADAR_LLM_API_KEY`.
+
 ## 0.8.0 (2026-11-26)
 
 - **Glasser first for the paid data.** With `GLASSER_API_KEY` set, every call Glasser sells goes there
