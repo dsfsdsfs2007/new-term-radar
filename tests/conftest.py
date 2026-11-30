@@ -2,7 +2,7 @@ import copy
 
 import pytest
 
-from radar import aisa, backend, config, consumer, dotcom, glasser, goanyapi, i18n, page_age, trends_free
+from radar import aisa, autocomplete, backend, config, consumer, dotcom, glasser, goanyapi, i18n, page_age, public_signals, trends_free
 
 
 @pytest.fixture(autouse=True)
@@ -52,6 +52,14 @@ def english(monkeypatch):
     monkeypatch.setitem(config.DEFAULTS["builders"], "weekday", None)
     monkeypatch.setitem(config.DEFAULTS["money"], "weekday", None)
     monkeypatch.setitem(config.DEFAULTS["feeds"], "enabled", [])
+    for block in ("tiktok_creative", "civitai_models", "wikipedia", "bluesky", "autocomplete"):
+        monkeypatch.setitem(config.DEFAULTS[block], "enabled", False)
+
+    def no_public(*a, **k):
+        raise OSError("no network in tests")
+
+    monkeypatch.setattr(public_signals, "fetch", no_public)
+    monkeypatch.setattr(autocomplete, "fetch", no_public)
     monkeypatch.setitem(config.DEFAULTS["sidelights"], "names", 0)
     monkeypatch.setitem(config.DEFAULTS["sidelights"], "products", 0)
     monkeypatch.setitem(config.DEFAULTS["pains"], "apps", 0)

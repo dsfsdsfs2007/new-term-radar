@@ -37,7 +37,8 @@ DEFAULTS = {
               "push_families": ["short"], "per_day": 5, "llm_intent": True,
               "dev_families": ["github"],
               "velocity_cap": {"github": 0.45},
-              "velocity_floor": {"short": 0.75, "search": 0.75, "reddit": 0.75},
+              "velocity_floor": {"short": 0.75, "search": 0.75, "reddit": 0.75,
+                                "tiktok": 0.8, "civitai": 0.6, "bsky": 0.55, "wiki": 0.4},
               "weights": {"breadth": 0.25, "velocity": 0.15, "novelty": 0.15, "intent": 0.35, "name": 0.10}},
     # Demand × momentum × SERP room × monetization × lifespan. The rule decision stays on the row.
     "opportunity": {"enabled": True, "do_now": 0.35, "do_now_free": 0.18, "watch": 0.15, "momentum_now": 0.7,
@@ -51,6 +52,12 @@ DEFAULTS = {
     # trends=fallback asks Google Trends only after the free client failed for that term.
     "dataforseo": {"daily_budget_usd": 0.10, "location_code": 2840, "language_code": "en",
                    "cache_days": 7, "trends": "fallback"},
+    "tiktok_creative": {"enabled": True, "region": "US", "period": 7, "limit": 20, "retries": 2, "pause": 0.4},
+    "civitai_models": {"enabled": True, "limit": 15, "nsfw": False, "retries": 1, "pause": 0.3},
+    "wikipedia": {"enabled": True, "lang": "en", "top": 50, "spike": 3.0, "min_views": 20000,
+                  "new_limit": 30, "min_bytes": 1500, "min_edits": 2},
+    "bluesky": {"enabled": True, "limit": 20, "pause": 0.3},
+    "autocomplete": {"enabled": True, "cache_days": 7, "pause": 0.4, "per_day": 12, "boost": 1.08},
     "breakout": {"window_days": 14, "min_stars": 300, "velocity_min": 200, "delta_min": 400,
                  "min_age_days": 2},
     "new_sites": {"queries": {"ai": "%ai%"}, "weekday": 0, "window_days": 90, "min_etv": 1000, "min_keywords": 20,

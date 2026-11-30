@@ -41,6 +41,13 @@
 - Google Trending Now（非官方 RSS，接口会变）
 - Reddit 热帖（公开 `.json`，可能 403）
 - crt.sh 上近 7 天的新证书名
+- TikTok Creative Center 的热门话题和热门歌曲（默认美国，`tiktok_creative.region` 可改）。没有官方 key，页面经常拦；被拦就记下并跳过，其他源继续
+- Civitai 公开接口里的新模型和下载最多的模型（`nsfw=false`）。太泛的名字（lora、checkpoint、test）丢掉
+- 维基百科：英文站每天的浏览量暴增（相对上次快照，去掉常青页面），以及主命名空间里新建且留下了至少两次编辑的条目
+- Bluesky 公开 AppView 的热门话题（不登录）
+- Google 自动补全不是发现源。早期分过了线的名字，才会去问 `suggestqueries.google.com`（词本身，以及「词 ai」「词 app」「how to 词」「词 free」）。结果缓存 7 天。Google 原样补出这个词时，机会分乘 `autocomplete.boost`（默认 1.08）
+
+第一次跑这四个发现源只写 `state/signal_*.json.gz`，不报新词。之后只报上次快照里没有的名字。每个源自己捕获全部异常（含 `IncompleteRead`）。
 
 ```bash
 pip install -e .
@@ -100,7 +107,7 @@ export FEISHU_WEBHOOK_URL=https://open.feishu.cn/open-apis/bot/v2/hook/...
     "min_score": 0.6,
     "dev_families": ["github"],
     "velocity_cap": {"github": 0.45},
-    "velocity_floor": {"short": 0.75, "search": 0.75, "reddit": 0.75},
+    "velocity_floor": {"short": 0.75, "search": 0.75, "reddit": 0.75, "tiktok": 0.8, "civitai": 0.6, "bsky": 0.55, "wiki": 0.4},
     "weights": {"breadth": 0.25, "velocity": 0.15, "novelty": 0.15, "intent": 0.35, "name": 0.10}
   },
   "opportunity": {"do_now": 0.35, "do_now_free": 0.18, "watch": 0.15, "momentum_now": 0.7},
@@ -108,7 +115,21 @@ export FEISHU_WEBHOOK_URL=https://open.feishu.cn/open-apis/bot/v2/hook/...
 }
 ```
 
-早期分把多源交叉、速度、新鲜度、消费意图和名字分加在一起，消费意图权重最大。只有 GitHub 的词，速度先按「日均星数 / 爆发门槛」归一，再被 `velocity_cap` 封顶（默认 0.45），所以一个涨星仓库不会单靠速度过 0.6。短视频、热搜、Reddit 当天出现时速度有下限（`velocity_floor`），梗和模板更容易进表。达到 `min_score`（或来源足够多）才继续查搜索量和 Trends；有付费 key 时也只有这些词会花钱。想恢复「仓库速度记满 1」，把 `velocity_cap.github` 设成 `1`。
+早期分把多源交叉、速度、新鲜度、消费意图和名字分加在一起，消费意图权重最大。TikTok 0.85，Civitai 0.65，维基百科和 Bluesky 0.55，和短视频、热搜分开计来源，所以同一个名字出现在两边时多源交叉会上去。只有 GitHub 的词，速度先按「日均星数 / 爆发门槛」归一，再被 `velocity_cap` 封顶（默认 0.45），所以一个涨星仓库不会单靠速度过 0.6。短视频、热搜、Reddit 当天出现时速度有下限（`velocity_floor`），TikTok、Civitai、Bluesky 也有各自的下限。达到 `min_score`（或来源足够多）才继续查搜索量和 Trends；有付费 key 时也只有这些词会花钱。想恢复「仓库速度记满 1」，把 `velocity_cap.github` 设成 `1`。
+
+Google 已经能原样补全的名字，机会分再乘 `autocomplete.boost`（默认 1.08）。补全结果写在关键词表下面，缓存 7 天（`state/autocomplete.json`）。
+
+### 公开信号（不要 key）
+
+| 键 | 默认 | 作用 |
+|---|---|---|
+| `tiktok_creative` | 开，`region` US，`period` 7，`limit` 20，`retries` 2 | 热门话题和歌曲。被拦就跳过 |
+| `civitai_models` | 开，`limit` 15，`nsfw` false | 最新和按天下载最多的 LoRA / Checkpoint |
+| `wikipedia` | 开，`lang` en，`top` 50，`spike` 3，`min_views` 20000，`min_edits` 2 | 浏览量暴增，以及活下来的新条目 |
+| `bluesky` | 开，`limit` 20 | 热门话题 |
+| `autocomplete` | 开，`cache_days` 7，`pause` 0.4，`per_day` 12，`boost` 1.08 | 只补全已经过早期分的名字 |
+
+`--skip` 可以单独关掉 `tiktok`、`civitai`、`wiki`、`bsky`、`autocomplete`。
 
 关键词表仍保留原来的优先 / 观察 / 跳过。旁边另有机会分：`需求 × 势头 × 首页空间 × 变现 × 寿命`。有搜索量和首页数据时用实测；没有 key 时，需求用免费 Trends 的涨跌顶上（不是搜索次数），首页和变现用估计值，并在表里标 `~`。「立即做」在有搜索量时要 ≥ `do_now`（默认 0.35）且势头还高；没有搜索量时用更低的 `do_now_free`。曲线读不出是观察，已经回落是跳过。
 

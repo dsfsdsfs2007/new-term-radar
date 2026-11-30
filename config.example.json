@@ -53,6 +53,11 @@
   "feeds": {"toolish": "off"},
   "usecases": {"per_day": 5, "model": "claude-sonnet-4-6", "benchmark": "gpts", "min_volume": 50, "min_daily": 300, "related": true, "related_geo": "US", "country_trends": true, "country_min_volume": 1000, "country_max": 8, "consumer_templates": true, "suggest": true},
   "dataforseo": {"daily_budget_usd": 0.10, "location_code": 2840, "language_code": "en", "cache_days": 7, "trends": "fallback"},
+  "tiktok_creative": {"enabled": true, "region": "US", "period": 7, "limit": 20, "retries": 2, "pause": 0.4},
+  "civitai_models": {"enabled": true, "limit": 15, "nsfw": false, "retries": 1, "pause": 0.3},
+  "wikipedia": {"enabled": true, "lang": "en", "top": 50, "spike": 3.0, "min_views": 20000, "new_limit": 30, "min_bytes": 1500, "min_edits": 2},
+  "bluesky": {"enabled": true, "limit": 20, "pause": 0.3},
+  "autocomplete": {"enabled": true, "cache_days": 7, "pause": 0.4, "per_day": 12, "boost": 1.08},
 
   "gsc": {}
 }

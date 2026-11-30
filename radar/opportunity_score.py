@@ -153,6 +153,10 @@ def score(row: dict, cfg: dict) -> dict:
     money, money_known = _money(row, cfg)
     life = _life(row, cfg)
     total = demand * momentum * room * money * life
+    boost = 1.0
+    if row.get("autocomplete"):
+        boost = float((_block(cfg).get("autocomplete_boost")) or (cfg.get("autocomplete") or {}).get("boost") or 1.08)
+        total *= boost
     return {
         "score": round(total, 3),
         "demand": round(demand, 3),
@@ -163,6 +167,7 @@ def score(row: dict, cfg: dict) -> dict:
         "known": {"demand": demand_known, "room": room_known, "money": money_known},
         "partial": not (demand_known and room_known and money_known),
         "tier": _tier(total, momentum, row, demand_known, cfg),
+        "autocomplete": bool(row.get("autocomplete")),
     }
 
 

@@ -66,7 +66,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
 
-from . import UA, aisa, backend, competition, curve, dataforseo, dotcom, goanyapi, markets, opportunity_score, paid, review, serpshape, snap, trends_free, wordage, yours
+from . import UA, aisa, autocomplete, backend, competition, curve, dataforseo, dotcom, goanyapi, markets, opportunity_score, paid, review, serpshape, snap, trends_free, wordage, yours
 
 POSTS_KEPT = 12
 POST_CHARS = 400
@@ -620,6 +620,7 @@ def run(cfg: dict, state: Path, names: list[str], repos: dict[str, str], today: 
     curve.assess(rows, cfg)                                      # free: the twelve months the volume call carried
     _, own_errors = yours.assess(acted, cfg, today)              # after the page-one check: reads its ten results
     _, com_errors = dotcom.assess([r for r in rows if r["decision"] == "prioritize"], cfg)
+    ac = autocomplete.attach(rows, cfg, state, today, todo)
     opportunity_score.apply(rows, cfg)
     dfs = dataforseo.enrich(rows, cfg, state, today, trend_errors=trend_meta.get("errors") or "",
                             trends_source=trend_meta.get("source") or "")
@@ -641,6 +642,7 @@ def run(cfg: dict, state: Path, names: list[str], repos: dict[str, str], today: 
             "trends_free": trend_meta.get("source") == "free", "trends_free_error": trend_meta.get("errors") or "",
             "volume_skipped": vol_meta.get("source") == "skipped",
             "dfs": dfs,
+            "autocomplete": ac,
             "cost_micros": cost + c0 + c2 + c3 + c4 + c5 + c6 + c7 + c8 + backend.take_chat_cost()
             + int(round(float(dfs.get("spent_usd") or 0) * 1_000_000))}
 

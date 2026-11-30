@@ -32,6 +32,7 @@ KIND_FAMILY = {
     "x": "x", "hf": "github", "breakout": "github", "sitemap": "sitemap", "newsite": "domain",
     "ask": "reddit", "seller": "charts", "builder": "charts", "revenue": "charts", "money": "charts",
     "usecase": "search", "cosearch": "search", "watch": "charts",
+    "tiktok": "tiktok", "civitai": "civitai", "wiki": "wiki", "bsky": "bsky",
 }
 _CONSUMER = re.compile(r"video|filter|effect|template|trend|meme|capcut|shorts|滤镜|特效|模板|梗|视频", re.I)
 _INTENT = (
@@ -70,7 +71,9 @@ def velocity_score(row: dict, history: list[int], cfg: dict) -> float:
     families = families_of(row)
     dev = set(block.get("dev_families") or ["github"])
     caps = {k: float(v) for k, v in (block.get("velocity_cap") or {"github": 0.45}).items()}
-    floors = {k: float(v) for k, v in (block.get("velocity_floor") or {"short": 0.75, "search": 0.75, "reddit": 0.75}).items()}
+    floors = {k: float(v) for k, v in (block.get("velocity_floor") or {
+        "short": 0.75, "search": 0.75, "reddit": 0.75, "tiktok": 0.8, "civitai": 0.6, "bsky": 0.55, "wiki": 0.4,
+    }).items()}
     only_dev = bool(families) and all(f in dev for f in families)
     today_count = max(1, len(row.get("examples") or []) or 1)
     if only_dev:
@@ -105,8 +108,17 @@ def novelty_score(first_seen: date | None, today: date) -> float:
 
 def intent_heuristic(row: dict) -> float:
     families = set(families_of(row))
+    found = []
     if "short" in families or "consumer" in families:
-        return 0.75
+        found.append(0.75)
+    if "tiktok" in families:
+        found.append(0.85)
+    if "civitai" in families:
+        found.append(0.65)
+    if "wiki" in families or "bsky" in families:
+        found.append(0.55)
+    if found:
+        return max(found)
     if _CONSUMER.search(str(row.get("term") or "")):
         return 0.7
     if "github" in families:

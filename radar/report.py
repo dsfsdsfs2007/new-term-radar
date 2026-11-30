@@ -10,7 +10,8 @@ SHOWN = 20
 OTHER_TERMS = 15
 POSTS_SHOWN = 3   # posts quoted in full per term
 # signal key -> label key, in the order of how early the signal comes
-KINDS = ["x", "hf", "breakout", "sitemap", "newsite", "revenue", "ask", "seller", "builder", "feed", "money", "usecase", "cosearch", "watch"]
+KINDS = ["x", "hf", "breakout", "sitemap", "newsite", "revenue", "ask", "seller", "builder", "feed",
+         "tiktok", "civitai", "wiki", "bsky", "money", "usecase", "cosearch", "watch"]
 
 
 def leads(cfg: dict, blocks: dict[str, dict]) -> tuple[list[dict], dict]:
@@ -264,6 +265,30 @@ def _feed_lines(fd: dict) -> list[str]:
     return lines if len(lines) > 3 else []
 
 
+def _public_lines(b: dict) -> list[str]:
+    """TikTok, Civitai, Wikipedia and Bluesky. A first run says so and lists no names."""
+    keys = ("tiktok", "civitai", "wiki", "bsky")
+    if all((b.get(k) or {}).get("skipped") for k in keys):
+        return []
+    lines = ["", t("pub_h"), ""]
+    wrote = False
+    for key in keys:
+        blk = b.get(key) or {}
+        if blk.get("skipped"):
+            continue
+        names = [r["term"] for r in blk.get("terms") or [] if r.get("term")]
+        if names:
+            wrote = True
+            lines.append(f"- **{t('kind_' + key)}**: {_cell(', '.join(names[:8]))}")
+        elif blk.get("first_run"):
+            wrote = True
+            lines.append(t("pub_first", name=t("kind_" + key)))
+        if blk.get("errors"):
+            wrote = True
+            lines.append(t("pub_err", name=t("kind_" + key), why="; ".join(blk["errors"][:2])))
+    return lines if wrote else []
+
+
 def _money_lines(md: dict) -> list[str]:
     if md.get("skipped"):
         return []
@@ -404,7 +429,8 @@ def _status_lines(b: dict[str, dict], extra: dict[str, dict]) -> list[str]:
     sl = b.get("seller", {"skipped": True})
     if not sl.get("skipped"):
         lines.append(t("st_sellers", state=_state(sl, "" if sl.get("error") else t("st_sellers_ok", links=sl["links"], old=sl.get("old", 0), new=sl["new"]))))
-    for key, label in (("builder", "st_builders"), ("feed", "st_feeds"), ("money", "st_money")):
+    for key, label in (("builder", "st_builders"), ("feed", "st_feeds"), ("money", "st_money"),
+                       ("tiktok", "st_tiktok"), ("civitai", "st_civitai"), ("wiki", "st_wiki"), ("bsky", "st_bsky")):
         blk = b.get(key, {"skipped": True})
         if not blk.get("skipped"):
             errs = blk.get("errors") or []
@@ -476,6 +502,7 @@ def daily(cfg: dict, lead: list[dict], b: dict[str, dict], gsc: dict, rev: dict,
     lines += _seller_lines(b.get("seller", {"skipped": True}))
     lines += _builder_lines(b.get("builder", {"skipped": True}))
     lines += _feed_lines(b.get("feed", {"skipped": True}))
+    lines += _public_lines(b)
     lines += _money_lines(b.get("money", {"skipped": True}))
     lines += _tail_lines(extra.get("tails", {"skipped": True}))
     lines += _tutorial_lines(extra.get("tutorials", {"skipped": True}))
@@ -743,6 +770,24 @@ def keyword_table(cfg: dict, uc: dict) -> list[str]:
         lines += ["", t("uc_trends_free", detail=uc.get("trends_free_error") or t("dash"))]
     lines += _opportunity_lines(uc.get("rows") or [])
     lines += _dfs_lines(uc.get("dfs") or {})
+    lines += _ac_lines(uc.get("autocomplete") or {})
+    return lines
+
+
+def _ac_lines(ac: dict) -> list[str]:
+    """Top suggestions for names that already passed the early score."""
+    if not ac or ac.get("off"):
+        return []
+    terms = ac.get("terms") or {}
+    if not terms and not ac.get("errors"):
+        return []
+    lines = ["", t("ac_h"), ""]
+    for name, item in list(terms.items())[:8]:
+        shown = ", ".join((item.get("suggestions") or [])[:4]) or t("dash")
+        mark = t("ac_hit") if item.get("hit") else ""
+        lines.append(f"- **{name}**{mark}: {_cell(shown)}")
+    if ac.get("errors"):
+        lines.append(t("ac_err", why="; ".join(ac["errors"][:3])))
     return lines
 
 

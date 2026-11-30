@@ -18,6 +18,8 @@ Signals:
               Google's new pages under Figma / There's An AI For That / Chrome Web Store, trending searches,
               rising searches next to root words (daily; the paid ones weekly)
   ⑩ money     the other sites of a paying product's AdSense account; new advertisers on your terms (weekly; GoAnyAPI)
+  free        TikTok Creative Center, Civitai, Wikipedia pageviews and new articles, Bluesky trends
+              (no key; first run snapshots only). Google autocomplete enriches names past the early score
   ④ gsc       queries your own site got impressions for, for the first time (optional)
   ⑤ review    leads from 14 days ago checked in DataForSEO Trends; hit rate per signal (Glasser or AIsa)
   usecases    the generic terms behind today's names, sized against a benchmark keyword (Glasser or AIsa; the posts: AIsa)
@@ -50,12 +52,12 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import asks, breakout, config, early, feeds, gsc, money, new_sites, notify, pains, report, review, revenue, seller_history, sellers, \
+from . import asks, breakout, config, early, feeds, gsc, money, new_sites, notify, pains, public_signals, report, review, revenue, seller_history, sellers, \
     sidelights, sitemaps, sources, store, usecases
 from .i18n import set_lang, t
 
 SKIPPABLE = {"x", "hf", "breakout", "sitemaps", "newsites", "revenue", "asks", "sellers", "gsc", "review", "judge", "usecases", "tutorials",
-             "feeds", "builders", "money", "sidelights"}
+             "feeds", "builders", "money", "sidelights", "tiktok", "civitai", "wiki", "bsky", "autocomplete"}
 
 
 def run(fn, skip: bool = False) -> dict:
@@ -115,6 +117,9 @@ def cmd_daily(args, cfg: dict, state: Path) -> int:
             args.sellers or date.today().weekday() == cfg["builders"]["weekday"])),
         "feed": run(lambda: feeds.feeds(cfg, state, weekly=args.feeds), "feeds" in args.skip),
     }
+    blocks.update(public_signals.collect(cfg, state, skip=args.skip))
+    if "autocomplete" in args.skip:
+        cfg.setdefault("autocomplete", {})["enabled"] = False
     found = run(lambda: gsc.gsc_new(cfg), "gsc" in args.skip)
     lead, judged = report.leads(cfg, blocks)
     conn = store.connect(state)

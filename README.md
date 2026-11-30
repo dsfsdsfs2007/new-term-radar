@@ -292,7 +292,7 @@ cp config.example.json config.json      # then edit: your X accounts, sitemaps, 
 python -m radar daily --out report.md
 ```
 
-The first run builds its snapshots: yesterday's X vocabulary, star counts and sitemap URLs do not exist yet, so only GitHub breakouts (which need no yesterday) are reported. From the second run on, every signal reports what changed.
+The first run builds its snapshots: yesterday's X vocabulary, star counts and sitemap URLs do not exist yet, so only GitHub breakouts (which need no yesterday) are reported. From the second run on, every signal reports what changed. TikTok Creative Center, Civitai, Wikipedia and Bluesky follow the same rule and write `state/signal_*.json.gz`. Google autocomplete is not a discovery source: it runs on names that passed the early score, caches for 7 days, and multiplies OpportunityScore by `autocomplete.boost` (default 1.08) when Google offers the phrase back exactly.
 
 Two commands (without a clone, `uvx new-term-radar` in place of `python -m radar`):
 
@@ -303,7 +303,7 @@ python -m radar daily --skip x,hf --out report.md  # everything else, once a day
 
 `sources` writes a report only when there is a new name. `daily` with `--skip x,hf` lists what `sources` kept in the last 24 hours. If you run only once a day, use `python -m radar daily` and skip nothing.
 
-Other flags: `--skip` takes any of `x,hf,breakout,sitemaps,newsites,revenue,asks,sellers,feeds,money,sidelights,gsc,review,judge,usecases`; `--new-sites` runs the weekly signal today; `--mail` sends the report (below); `--state DIR` moves the database and snapshots.
+Other flags: `--skip` takes any of `x,hf,breakout,sitemaps,newsites,revenue,asks,sellers,feeds,money,sidelights,gsc,review,judge,usecases,tiktok,civitai,wiki,bsky,autocomplete`; `--new-sites` runs the weekly signal today; `--mail` sends the report (below); `--state DIR` moves the database and snapshots.
 
 ## What a report looks like
 
@@ -345,6 +345,11 @@ and from `sources`:
 | `stop_words` | Everyday words of your field, added to the built-in list (which is tuned for AI tooling) |
 | `judge` | `model` (any chat model on AIsa or your own endpoint; `RADAR_LLM_MODEL` replaces it there) and `min_score` (0.5) |
 | `breakout` | `window_days`, `min_stars`, `velocity_min` (stars a day), `delta_min` (stars since yesterday), `min_age_days` (default 2: stars/age counts only after that; a younger repo needs a gain since the last snapshot). Spam keywords and a description copied across repos are dropped. Optional shadow queries `young_days`/`young_min_stars` (young fast-growing repos) and `late_days`/`late_min_stars` (older repos breaking out now); newly emerged breakouts (`is_new`) are kept ahead of old repos in the top-15 report slice |
+| `tiktok_creative` | Trending hashtags and songs from TikTok Creative Center. `enabled` (default true), `region` (US), `period` (7), `limit` (20), `retries` (2). A block is logged and skipped |
+| `civitai_models` | New and most-downloaded LoRA and checkpoint models, `nsfw` false. Generic names are dropped. `limit` 15 |
+| `wikipedia` | Pageview spikes (`top` 50, `spike` 3, `min_views` 20000) and new articles that keep at least `min_edits` (2). `lang` en |
+| `bluesky` | Trending topics from the public AppView, no auth. `limit` 20 |
+| `autocomplete` | Enrichment for names past the early score, not a discovery source. `cache_days` 7, `pause` 0.4, `per_day` 12, `boost` 1.08 |
 | `new_sites` | `queries`: a name and a SQL LIKE pattern on the domain (`"%ai%"`), one paid query each; `weekday` (0 = Monday) |
 | `review` | `after_days` (14) and `per_day` (5 leads a day) |
 | `usecases` | The keyword table. `per_day` (names read a day, 0 = off), `model`, `benchmark` (the keyword sizes are compared with), `min_volume` (monthly searches a phrase needs), `min_daily` (searches a day for "prioritize"), `recheck_days` (3), `related` (use related queries when `GOANYAPI_API_KEY` is set), `related_geo` (`US`), `country_trends` (read the bigger rows' curves from that country), `country_min_volume` (1000) and `country_max` (8) |
